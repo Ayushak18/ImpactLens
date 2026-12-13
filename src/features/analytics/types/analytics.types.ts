@@ -1,0 +1,59 @@
+import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
+import type { FieldObservation } from "@/features/programme/schemas/field-observation.schema";
+
+export type MetricUnit = "count" | "percent" | "score" | "ratio" | "currency";
+
+export type ChangeUnit = "percent" | "percentage_points" | "points" | "absolute";
+
+export type HistoricalValue = {
+  month: string;
+  value: number | null;
+};
+
+export type Trend =
+  | "increasing"
+  | "decreasing"
+  | "stable"
+  | "fluctuating"
+  | "insufficient_data";
+
+export type Metric = {
+  id: string;
+  name: string;
+  initial: number | null;
+  current: number | null;
+  change: number | null;
+  changeUnit: ChangeUnit;
+  unit: MetricUnit;
+  trend: Trend;
+  history: HistoricalValue[];
+};
+
+export type DataGap = {
+  id: string;
+  title: string;
+  description: string;
+  relatedMetricIds: string[];
+};
+
+export type Alert = {
+  id: string;
+  title: string;
+  description: string;
+  relatedMetricIds: string[];
+};
+
+export type Evidence =
+  | { type: "metric"; data: Metric }
+  | { type: "observation"; data: FieldObservation }
+  | { type: "data_gap"; data: DataGap }
+  | { type: "alert"; data: Alert };
+
+export type AnalyticalSummary = {
+  period: { start: string; end: string };
+  recordCount: number;
+  metrics: Metric[];
+  alerts: Alert[];
+  dataGaps: DataGap[];
+  warnings: ValidationWarning[];
+};
