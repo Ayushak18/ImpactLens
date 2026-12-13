@@ -22,7 +22,7 @@ const dashboardSchema = z.object({
   }),
 });
 
-export type AnalysisPreview = z.infer<typeof dashboardSchema>["summary"];
+export type DashboardSummary = z.infer<typeof dashboardSchema>["summary"];
 
 export class AnalysisError extends Error {}
 
@@ -30,7 +30,7 @@ export async function requestAnalysis(
   programme: Programme,
   records: ProgrammeRecord[],
   signal: AbortSignal,
-): Promise<AnalysisPreview> {
+): Promise<DashboardSummary> {
   const response = await fetch("/api/programme/analyze", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

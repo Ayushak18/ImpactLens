@@ -4,9 +4,8 @@ import { Landscape } from "@/components/landscape";
 export default function Home() {
   return (
     <div className="relative isolate min-h-svh">
-      <Landscape />
       <div className="mx-auto max-w-[1500px] px-6 sm:px-12">
-        <ProgrammeSetup>
+        <ProgrammeSetup landscape={<Landscape />}>
           <p className="flex items-center gap-4 text-xs font-bold tracking-[0.22em] uppercase before:h-1 before:w-12 before:bg-teal-400">
             Programme setup
           </p>
