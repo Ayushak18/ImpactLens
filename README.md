@@ -1,6 +1,6 @@
 # ImpactLens
 
-ImpactLens is a programme intelligence application for NGOs. The current version includes a Next.js starter page, a backend health check, CSV validation and deterministic programme analytics. AI insights are planned.
+ImpactLens is a programme intelligence application for NGOs. The Next.js app includes CSV validation, a numerical dashboard and an optional AI insights API. The dashboard does not yet request AI insights.
 
 ## Local development
 
@@ -67,6 +67,26 @@ data returns 422. Failures include `success: false` and an `errors` array.
 Error paths use zero-based JSON indexes. Warning rows use one-based positions
 in the submitted array before sorting. Keep the CSV validation response for
 original file row numbers.
+
+## Generate programme insights
+
+Send the same JSON as the analysis example to `POST /api/programme/insights`.
+The optional `fieldObservations` string accepts up to 2,000 characters.
+Separate notes with blank lines. Use fictional data only. This endpoint sends
+programme details, calculated facts and field observations to Groq and can
+consume paid quota. The server ignores submitted summaries and recalculates
+facts from the records.
+
+HTTP 200 returns `success: true`, `result` and `evidence`. The result includes
+`executive_summary`, `insights`, `recommendations` and `data_gaps`. Evidence
+is an array of original cited sources with `type` and `data`. Match references
+using `data.id`. Retain the complete numerical analysis separately.
+
+Failures return `success: false` and `errors`. Input errors follow the same
+400, 415 and 422 statuses as analysis. HTTP 429 includes `Retry-After` and
+`retryAfterSeconds`. Invalid provider output or references return 502,
+unavailable AI returns 503, timeouts return 504 and unexpected errors return
+500. Keep numerical results available in all of these cases.
 
 ## Environment
 
