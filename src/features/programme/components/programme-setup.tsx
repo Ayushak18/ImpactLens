@@ -30,6 +30,15 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
   const dashboard = state.status === "dashboard" ? state.data : null;
   const sample = state.status === "dashboard" ? state.data.sample : state.sample;
   const pending = state.status === "analysing";
+  const formPanel = useRef<HTMLDivElement>(null);
+  const returningToForm = useRef(false);
+  useEffect(() => {
+    if (!dashboard && returningToForm.current) {
+      returningToForm.current = false;
+      formPanel.current?.focus();
+    }
+  }, [dashboard]);
+
   const analysis = useRef<AbortController | null>(null);
   useEffect(() => () => analysis.current?.abort(), []);
 
@@ -68,7 +77,10 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
 
   return (
     <>
-      {dashboard && <AnalysisDashboard data={dashboard} onEdit={() => dispatch({ type: "edit" })} />}
+      {dashboard && <AnalysisDashboard data={dashboard} onEdit={() => {
+        returningToForm.current = true;
+        dispatch({ type: "edit" });
+      }} />}
       <div hidden={!!dashboard}>
         {landscape}
         <AppHeader>
@@ -79,7 +91,13 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
         </AppHeader>
         <main className="grid grid-cols-1 items-start gap-8 pb-52 lg:grid-cols-[4fr_5fr] lg:pb-12">
           <div className="pt-6 lg:pt-16">{children}</div>
-          <div className="min-w-0 rounded-3xl bg-card p-5 shadow-xl shadow-slate-900/5 sm:p-8">
+          <div
+            ref={formPanel}
+            tabIndex={-1}
+            role="region"
+            aria-label={sample ? "Sample programme inputs" : "Programme inputs"}
+            className="min-w-0 rounded-3xl bg-card p-5 shadow-xl shadow-slate-900/5 focus-visible:outline-2 focus-visible:outline-ring sm:p-8"
+          >
             <div hidden={sample}>
               <ProgrammeForm {...formProps} sample={false} inactive={sample} />
             </div>
