@@ -4,6 +4,8 @@ import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
 import type { Programme } from "@/features/programme/schemas/programme.schema";
+import { KpiCard } from "./kpi-card";
+import { displayValue, type Metric } from "../metric-display";
 import type { DashboardSummary } from "../request-analysis";
 
 export type DashboardData = {
@@ -12,15 +14,6 @@ export type DashboardData = {
   sample: boolean;
   warnings: ValidationWarning[];
 };
-
-type Metric = DashboardSummary["metrics"][number];
-
-function displayValue(value: number | null, unit: Metric["unit"]) {
-  if (value === null) return "Unavailable";
-  const number = value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-  if (unit === "currency") return "₹" + number;
-  return unit === "percent" ? number + "%" : number;
-}
 
 function monthLabel(month: string) {
   return new Date(month + "-01T00:00:00Z").toLocaleDateString("en-GB", {
@@ -92,19 +85,20 @@ export function AnalysisDashboard({ data, onEdit }: { data: DashboardData; onEdi
           <p><strong>Beneficiaries</strong> · {programme.beneficiaries}</p>
         </details>
         <section aria-label="Latest reported values">
-          <h2 className="mb-3 text-sm font-semibold text-muted-foreground">Latest values · {monthLabel(period.end)}</h2>
+          <h2 className="mb-3 text-sm font-semibold text-muted-foreground">
+            Latest values · {monthLabel(period.end)}
+            {summary.recordCount > 1 && ` compared with ${monthLabel(period.start)}`}
+          </h2>
           {[metrics.slice(0, 4), metrics.slice(4)].map((group, row) => (
             <dl key={row} className={`grid grid-cols-2 gap-y-5 px-4 py-5 sm:grid-cols-4 ${row === 0 ? "rounded-2xl bg-teal-900 text-white" : ""}`}>
-              {group.map(({ id, name, current, unit }) => (
-                <div key={id} className="px-2 sm:px-4">
-                  <dt className="text-xs font-semibold tracking-wider uppercase">{name}</dt>
-                  <dd className={current === null ? "mt-2" : "mt-2 text-2xl font-bold tracking-tight lg:text-4xl"}>
-                    {displayValue(current, unit)}
-                  </dd>
-                </div>
+              {group.map(metric => (
+                <KpiCard key={metric.id} metric={metric} singleMonth={summary.recordCount === 1} />
               ))}
             </dl>
           ))}
+          {metrics.some(metric => metric.changeUnit === "percentage_points" && metric.change) && (
+            <p className="text-xs text-muted-foreground">Changes marked “pp” are in percentage points.</p>
+          )}
         </section>
         <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
           <MonthlyHistory metrics={metrics} />
