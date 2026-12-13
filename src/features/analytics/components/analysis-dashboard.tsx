@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { AISection } from "@/features/ai/components/ai-section";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
@@ -116,10 +117,7 @@ export function AnalysisDashboard({ data, onEdit }: { data: DashboardData; onEdi
           </section>
         </div>
         <DataLimitations gaps={dataGaps} metrics={metrics} warnings={warnings} />
-        <section className="rounded-xl border border-border bg-card p-4">
-          <h2 className="flex items-center gap-2 font-semibold"><Sparkles aria-hidden className="size-5 text-insight" /> AI insights</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Executive summary, insights and recommended actions are currently unavailable.</p>
-        </section>
+        <AISection state={{ status: "unavailable" }} />
       </main>
     </>
   );
