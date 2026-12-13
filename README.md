@@ -1,6 +1,6 @@
 # ImpactLens
 
-ImpactLens is a programme intelligence application for NGOs. The current version includes a Next.js starter page, a backend health check and a CSV validation API. CSV analysis and AI insights are planned.
+ImpactLens is a programme intelligence application for NGOs. The current version includes a Next.js starter page, a backend health check, CSV validation and deterministic programme analytics. AI insights are planned.
 
 ## Local development
 
@@ -28,6 +28,45 @@ curl -i -F "file=@public/templates/programme-template.csv" http://localhost:3000
 ```
 
 Send one CSV in the multipart field `file`. The file limit is 1,048,576 bytes and the record limit is 1,000 months. A successful response includes chronologically sorted records and any warnings. Blocking errors return an empty records array.
+
+## Analyse programme records
+
+Send a JSON object to `POST /api/programme/analyze` with `programme` and the
+`records` array returned by successful CSV validation. Use only fictional data.
+For example, run this single-month request from a terminal.
+
+```sh
+curl -i http://localhost:3000/api/programme/analyze \
+  -H 'Content-Type: application/json' \
+  --data-binary @- <<'JSON'
+{
+  "programme": {
+    "organisation": "Project Udaan",
+    "name": "After-school Reading Programme",
+    "objective": "Improve children's reading abilities",
+    "beneficiaries": "Children enrolled in learning centres"
+  },
+  "records": [
+    {
+      "month": "2026-09", "enrolled": 200, "attendance": 82,
+      "sessions_planned": 90, "sessions_conducted": 85,
+      "reading_score": 46, "assessed": 180, "teachers": 10, "expenditure": 80000
+    }
+  ]
+}
+JSON
+```
+
+The server revalidates 1–1,000 records, sorts them by month and recomputes
+the summary and warnings. HTTP 200 returns `success`, `programme` and `summary`.
+One month supports current values only. Trend detection requires at least
+three consecutive months with complete values for the metric.
+
+Malformed JSON returns 400, unsupported content types return 415 and invalid
+data returns 422. Failures include `success: false` and an `errors` array.
+Error paths use zero-based JSON indexes. Warning rows use one-based positions
+in the submitted array before sorting. Keep the CSV validation response for
+original file row numbers.
 
 ## Environment
 
