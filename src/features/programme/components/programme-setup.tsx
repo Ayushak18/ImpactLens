@@ -5,6 +5,7 @@ import { ArrowUpRight, Play } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
+import { MAX_OBSERVATION_CHARACTERS as noteLimit } from "../schemas/field-observation.schema";
 import { programmeSchema, type Programme } from "../schemas/programme.schema";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
 import type { ProgrammeRecord } from "../schemas/programme-record.schema";
@@ -22,7 +23,6 @@ const labels = {
 } satisfies Record<keyof Programme, string>;
 
 const fields = Object.keys(labels) as (keyof Programme)[];
-const noteLimit = 2000;
 const inputStyle = "w-full rounded-lg bg-muted px-3 py-2 outline-offset-2 focus:outline-2 focus:outline-ring aria-invalid:ring-1 aria-invalid:ring-destructive";
 
 export function ProgrammeSetup({ children, landscape }: { children: ReactNode; landscape: ReactNode }) {

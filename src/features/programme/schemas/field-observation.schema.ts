@@ -7,3 +7,6 @@ export const fieldObservationSchema = z.object({
 });
 
 export type FieldObservation = z.infer<typeof fieldObservationSchema>;
+
+// Shared by the setup textarea and the server's AI input boundary.
+export const MAX_OBSERVATION_CHARACTERS = 2000;
