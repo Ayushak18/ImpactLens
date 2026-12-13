@@ -73,8 +73,15 @@ original file row numbers.
 The numerical dashboard works without credentials. The optional Groq client
 reads `GROQ_API_KEY` and `GROQ_MODEL` on the server. Put them in the ignored
 `.env.local` file. Never expose the key through a `NEXT_PUBLIC_` variable.
-The default model is `openai/gpt-oss-20b`. The client allows one retry for
-transient failures and a 15-second timeout per attempt.
+The default model is `openai/gpt-oss-20b`. The insights service uses a
+15-second timeout per attempt and retries a connection failure or server
+error once. It returns timeouts and rate limits without an automatic retry.
+
+Each server process allows up to 30 insights requests per model in a rolling
+60-second window, including retries. Separate instances and standalone test
+commands do not share this counter. A Groq 429 pauses that model locally for
+the provider's Retry-After period, or 60 seconds if the delay is missing.
+Token quotas can trigger a cooldown before the local request limit is reached.
 
 The regular test suite uses a mock transport. To check a configured key and
 strict JSON output, run the following from the project root. This sends one
@@ -92,6 +99,14 @@ Valid evidence IDs alone cannot establish that an interpretation is correct.
 
 ```sh
 RUN_GROQ_PROMPT=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/features/ai/prompts/system-prompt.test.ts --reporter=verbose
+```
+
+The optional service check sends a fictional Project Udaan analysis to Groq
+and validates the structured response with Zod. It uses API quota and can
+retry once during a transient outage. Run it separately from the prompt tests.
+
+```sh
+RUN_GROQ_SERVICE=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/features/ai/server/generate-programme-insights.test.ts -t 'checks live structured analysis'
 ```
 
 ## Verification
