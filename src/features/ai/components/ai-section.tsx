@@ -2,24 +2,7 @@ import { useId } from "react";
 import { Sparkles } from "lucide-react";
 import type { Evidence } from "@/features/analytics/types/analytics.types";
 import { displayValue, monthLabel } from "@/features/analytics/metric-display";
-
-type Insight = {
-  id: string;
-  title: string;
-  category: "positive" | "concern" | "neutral" | "insufficient_data";
-  interpretation: string;
-  limitation: string;
-  evidence_ids: string[];
-};
-
-type Recommendation = {
-  id: string;
-  title: string;
-  priority: "high" | "medium" | "low";
-  action: string;
-  reason: string;
-  related_insight_ids: string[];
-};
+import type { AIAnalysisResult } from "../schemas/ai-response.schema";
 
 // The ready state is for validated results only. Raw model output stays outside the UI.
 export type AISectionState =
@@ -27,12 +10,7 @@ export type AISectionState =
   | {
       status: "ready";
       evidence: ReadonlyMap<string, Evidence>;
-      result: {
-        executive_summary: string;
-        insights: Insight[];
-        recommendations: Recommendation[];
-        data_gaps: { evidence_id: string; description: string; impact: string }[];
-      };
+      result: AIAnalysisResult;
     };
 
 type Ready = Extract<AISectionState, { status: "ready" }>;

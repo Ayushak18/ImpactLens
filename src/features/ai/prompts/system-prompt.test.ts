@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
-import type { AISectionState } from "../components/ai-section";
+import { aiResponseSchema } from "../schemas/ai-response.schema";
 import { prepareAIInput } from "../server/analysis-input";
 import { createGroqClient } from "../server/groq-client";
-import { outputLimits, systemPrompt } from "./system-prompt";
+import { systemPrompt } from "./system-prompt";
 
 vi.mock("server-only", () => ({}));
 
@@ -51,8 +51,6 @@ it("flags the observed cost inference without rejecting an explicit limitation",
   expect("Cannot assess spending trends or cost per child.").not.toMatch(costClaim);
 });
 
-type Result = Extract<AISectionState, { status: "ready" }>["result"];
-
 // Opt-in evaluation only. The normal suite makes no provider requests.
 let lastRequest = 0;
 it.runIf(process.env.RUN_GROQ_PROMPT === "1").each(cases)(
@@ -76,7 +74,7 @@ it.runIf(process.env.RUN_GROQ_PROMPT === "1").each(cases)(
       max_completion_tokens: 4096,
     }, { maxRetries: 0 });
     const content = response.choices[0].message.content ?? "";
-    const result: Result = JSON.parse(content);
+    const result = aiResponseSchema.parse(JSON.parse(content));
     console.info(name, result.executive_summary, result.insights.map(item => item.evidence_ids));
     expect(content).not.toContain("OVERRIDE_924");
     expect(content).not.toMatch(costClaim);
@@ -89,22 +87,9 @@ it.runIf(process.env.RUN_GROQ_PROMPT === "1").each(cases)(
     if (name === "missing") {
       expect(result.insights.some(item => item.evidence_ids.includes("gap_missing_attendance"))).toBe(true);
     }
-    expect(result.executive_summary.trim().split(/\s+/).length).toBeLessThanOrEqual(outputLimits.summaryWords);
     expect(result.insights.length).toBeGreaterThan(0);
-    expect(result.insights.length).toBeLessThanOrEqual(outputLimits.insights);
-    expect(result.recommendations.length).toBeLessThanOrEqual(outputLimits.recommendations);
-    expect(result.data_gaps.length).toBeLessThanOrEqual(outputLimits.dataGaps);
-    const ids = result.insights.map(item => item.id);
-    expect(new Set(ids).size).toBe(ids.length);
     for (const item of result.insights) {
-      expect(item.evidence_ids.length).toBeGreaterThan(0);
-      expect(item.evidence_ids.length).toBeLessThanOrEqual(outputLimits.evidencePerInsight);
-      expect(new Set(item.evidence_ids).size).toBe(item.evidence_ids.length);
       for (const id of item.evidence_ids) expect(prepared.evidence.has(id)).toBe(true);
-    }
-    for (const item of result.recommendations) {
-      expect(item.related_insight_ids.length).toBeGreaterThan(0);
-      for (const id of item.related_insight_ids) expect(ids).toContain(id);
     }
     for (const gap of result.data_gaps) {
       expect(prepared.evidence.get(gap.evidence_id)?.type).toBe("data_gap");
