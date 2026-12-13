@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 
-import type { CsvParseResult } from "../types/csv.types";
+import type { CsvParseResult, CsvRow } from "../types/csv.types";
 import type { ValidationError } from "../types/validation.types";
 
 export const MAX_RECORDS = 1000;
@@ -20,7 +20,7 @@ export function parseCsv(csvText: string): CsvParseResult {
   }
 
   let headers: string[] | undefined;
-  const rows: string[][] = [];
+  const rows: CsvRow[] = [];
   let error: ValidationError | undefined;
   // Count logical CSV rows, including the header and blank lines.
   let row = 0;
@@ -59,7 +59,7 @@ export function parseCsv(csvText: string): CsvParseResult {
           row,
         };
       } else {
-        rows.push(data);
+        rows.push({ rowNumber: row, values: data });
         return;
       }
 
