@@ -1,14 +1,12 @@
 import "server-only";
 import { z } from "zod";
 import { buildEvidenceLookup, metricKeys } from "@/features/analytics/evidence";
-import { analyzeProgramme } from "@/features/analytics/services/analyze-programme";
+import { analyzeValidatedProgramme, invalidAnalysisInput } from "@/features/analytics/services/analyze-programme";
 import type { AnalyticalSummary } from "@/features/analytics/types/analytics.types";
 import { MAX_RECORDS } from "@/features/data-processing/limits";
-import {
-  fieldObservationSchema,
-  MAX_OBSERVATION_CHARACTERS,
-} from "@/features/programme/schemas/field-observation.schema";
+import { fieldObservationSchema } from "@/features/programme/schemas/field-observation.schema";
 import { programmeSchema } from "@/features/programme/schemas/programme.schema";
+import { insightsRequestSchema } from "../schemas/insights-api";
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const text = z.string().trim().min(1);
@@ -53,8 +51,6 @@ export const aiInputSchema = z.object({
 
 export type AIInput = z.infer<typeof aiInputSchema>;
 
-const notesSchema = z.string().max(MAX_OBSERVATION_CHARACTERS).default("");
-
 function parseNotes(notes: string) {
   return notes.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n+/)
     .map(note => note.trim()).filter(Boolean).map((note, index) => {
@@ -80,25 +76,17 @@ function groupWarnings(warnings: AnalyticalSummary["warnings"]) {
 }
 
 export function prepareAIInput(request: unknown) {
-  // Reuse server validation, sorting and calculations. Ignore supplied summaries.
-  const analysis = analyzeProgramme(request);
-  if (!analysis.success) return analysis;
-
-  const notes = notesSchema.safeParse(
-    typeof request === "object" && request && "fieldObservations" in request
-      ? request.fieldObservations : undefined,
-  );
-  if (!notes.success) {
-    return {
-      success: false as const,
-      errors: [{
-        severity: "error" as const,
-        code: "INVALID_OBSERVATIONS",
-        field: "fieldObservations",
-        message: `Use plain text up to ${MAX_OBSERVATION_CHARACTERS} characters.`,
-      }],
-    };
+  const parsed = insightsRequestSchema.safeParse(request);
+  if (!parsed.success) {
+    const failure = invalidAnalysisInput(parsed.error);
+    for (const error of failure.errors) {
+      if (error.field === "fieldObservations") error.code = "INVALID_OBSERVATIONS";
+    }
+    return failure;
   }
+
+  const analysis = analyzeValidatedProgramme(parsed.data);
+  if (!analysis.success) return analysis;
 
   const { programme, summary } = analysis;
   const input = aiInputSchema.parse({
@@ -114,7 +102,7 @@ export function prepareAIInput(request: unknown) {
     alerts: summary.alerts,
     dataGaps: summary.dataGaps,
     warnings: groupWarnings(summary.warnings),
-    fieldObservations: parseNotes(notes.data),
+    fieldObservations: parseNotes(parsed.data.fieldObservations),
   });
 
   // Only input is for the model. Keep full sources for reference validation.
