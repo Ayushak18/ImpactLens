@@ -70,7 +70,20 @@ original file row numbers.
 
 ## Environment
 
-No credentials are required to run the current version. The future Groq integration will use `GROQ_API_KEY` for server-side authentication and `GROQ_MODEL` for model selection. Keep values in the ignored `.env.local` file. Leave the placeholders in `.env.example` empty.
+The numerical dashboard works without credentials. The optional Groq client
+reads `GROQ_API_KEY` and `GROQ_MODEL` on the server. Put them in the ignored
+`.env.local` file. Never expose the key through a `NEXT_PUBLIC_` variable.
+The default model is `openai/gpt-oss-20b`. The client allows one retry for
+transient failures and a 15-second timeout per attempt.
+
+The regular test suite uses a mock transport. To check a configured key and
+strict JSON output, run the following from the project root. This sends one
+small synthetic request to Groq and may use paid quota. It sends no programme
+data and disables retries for this check.
+
+```sh
+RUN_GROQ_SMOKE=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/features/ai/server/groq-client.test.ts
+```
 
 ## Verification
 
