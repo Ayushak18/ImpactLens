@@ -4,6 +4,7 @@ import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
 import type { Programme } from "@/features/programme/schemas/programme.schema";
+import { DataLimitations } from "./data-limitations";
 import { KpiCard } from "./kpi-card";
 import { PerformanceChart } from "./performance-chart";
 import { displayValue, monthLabel, type Metric } from "../metric-display";
@@ -114,16 +115,7 @@ export function AnalysisDashboard({ data, onEdit }: { data: DashboardData; onEdi
             </ul>
           </section>
         </div>
-        <details className="rounded-xl border border-border bg-card p-4">
-          <summary className="cursor-pointer font-semibold">Data gaps and limitations ({dataGaps.length}) · CSV warnings ({warnings.length})</summary>
-          {!dataGaps.length && !warnings.length && <p>No limitations or warnings reported.</p>}
-          {dataGaps.map(gap => <p key={gap.id} className="mt-3"><strong>{gap.title}</strong> · {gap.description}</p>)}
-          {warnings.map((warning, index) => (
-            <p key={index} className="mt-2 text-warning">
-              {warning.row && `CSV row ${warning.row} · `}{warning.field && `${warning.field} · `}{warning.message}
-            </p>
-          ))}
-        </details>
+        <DataLimitations gaps={dataGaps} metrics={metrics} warnings={warnings} />
         <section className="rounded-xl border border-border bg-card p-4">
           <h2 className="flex items-center gap-2 font-semibold"><Sparkles aria-hidden className="size-5 text-insight" /> AI insights</h2>
           <p className="mt-1 text-sm text-muted-foreground">Executive summary, insights and recommended actions are currently unavailable.</p>

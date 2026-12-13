@@ -53,3 +53,40 @@ it("handles server failures without requiring JSON", async () => {
   vi.stubGlobal("fetch", async () => new Response("Failed", { status: 503 }));
   await expect(requestAnalysis(sampleProgramme, sampleRecords, signal)).rejects.toThrow("unavailable");
 });
+
+it("preserves missing months and affected metrics for the dashboard", async () => {
+  useAnalysisRoute();
+  const summary = await requestAnalysis(sampleProgramme, [
+    { ...sampleRecords[2], attendance: null, teachers: 0 },
+    sampleRecords[0],
+  ], signal);
+  expect(summary.dataGaps).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      category: "missing_data",
+      description: expect.stringContaining("2026-10"),
+    }),
+    expect.objectContaining({
+      id: "gap_missing_attendance",
+      relatedMetricIds: ["metric_attendance"],
+    }),
+    expect.objectContaining({
+      category: "unavailable_calculation",
+      description: expect.stringContaining("teacher count above zero"),
+    }),
+    expect.objectContaining({
+      id: "gap_assessment_coverage",
+      category: "limited_evidence",
+      relatedMetricIds: ["metric_assessment_coverage", "metric_reading_score"],
+    }),
+    expect.objectContaining({ category: "model_limitation" }),
+  ]));
+});
+
+it("names only the missing months when a gap crosses calendar years", async () => {
+  useAnalysisRoute();
+  const summary = await requestAnalysis(sampleProgramme, [
+    sampleRecords[2], { ...sampleRecords[2], month: "2027-02" },
+  ], signal);
+  const gap = summary.dataGaps.find(item => item.id.startsWith("gap_period_"));
+  expect(gap?.description).toContain("2026-12 through 2027-01 (2 months)");
+});

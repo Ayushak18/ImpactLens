@@ -11,7 +11,10 @@ const dashboardSchema = z.object({
     period: z.object({ start: month, end: month }),
     recordCount: z.number().int().positive(),
     alerts: z.array(finding),
-    dataGaps: z.array(finding),
+    dataGaps: z.array(finding.extend({
+      category: z.enum(["missing_data", "unavailable_calculation", "limited_evidence", "model_limitation"]),
+      relatedMetricIds: z.array(z.string()),
+    })),
     metrics: z.array(z.object({
       id: z.string(),
       name: z.string(),
