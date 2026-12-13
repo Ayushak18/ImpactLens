@@ -6,9 +6,9 @@ import { reserveRequest, recordRateLimit } from "./groq-rate-limit";
 
 vi.mock("server-only", () => ({}));
 
-const prepared = prepareAIInput({ programme: sampleProgramme, records: sampleRecords });
-if (!prepared.success) throw new Error("Invalid sample data");
-const input = prepared.input;
+const sample = prepareAIInput({ programme: sampleProgramme, records: sampleRecords });
+if (!sample.success) throw new Error("Invalid sample data");
+const prepared = sample;
 const result = {
   executive_summary: "Insufficient evidence for further conclusions.",
   insights: [], recommendations: [], data_gaps: [],
@@ -35,10 +35,10 @@ afterEach(() => {
 it("sends separate instructions and validated input with a strict schema", async () => {
   const fetch = mockProvider("success");
   fetch.mockResolvedValueOnce(reply(JSON.stringify(result)));
-  expect(await generateProgrammeInsights(input)).toEqual({ success: true, result });
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: true, result });
   const request = JSON.parse(String(fetch.mock.calls[0][1]?.body));
   expect(request.messages.map((item: { role: string }) => item.role)).toEqual(["system", "user"]);
-  expect(JSON.parse(request.messages[1].content)).toEqual(input);
+  expect(JSON.parse(request.messages[1].content)).toEqual(prepared.input);
   expect(request.response_format).toMatchObject({
     type: "json_schema",
     json_schema: { strict: true, schema: { additionalProperties: false } },
@@ -47,9 +47,9 @@ it("sends separate instructions and validated input with a strict schema", async
 
 it("skips the provider for invalid input or absent credentials", async () => {
   const fetch = mockProvider("offline");
-  expect(await generateProgrammeInsights({ ...input, metrics: [] })).toMatchObject({ code: "INVALID_INPUT" });
+  expect(await generateProgrammeInsights({ ...prepared, input: { ...prepared.input, metrics: [] } })).toMatchObject({ code: "INVALID_INPUT" });
   vi.stubEnv("GROQ_API_KEY", "");
-  expect(await generateProgrammeInsights(input)).toMatchObject({ code: "NOT_CONFIGURED" });
+  expect(await generateProgrammeInsights(prepared)).toMatchObject({ code: "NOT_CONFIGURED" });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -61,21 +61,21 @@ it.each([
 ])("rejects %s without retry", async (name, content, reason, code) => {
   const fetch = mockProvider(name);
   fetch.mockResolvedValueOnce(reply(content, reason));
-  expect(await generateProgrammeInsights(input)).toEqual({ success: false, code });
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("does not echo a provider error or retry invalid credentials", async () => {
   const fetch = mockProvider("auth");
   fetch.mockResolvedValueOnce(new Response("sensitive provider details", { status: 401 }));
-  expect(await generateProgrammeInsights(input)).toEqual({ success: false, code: "PROVIDER_UNAVAILABLE" });
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "PROVIDER_UNAVAILABLE" });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("handles the SDK timeout without repeating the request", async () => {
   const fetch = mockProvider("timeout");
   fetch.mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
-  expect(await generateProgrammeInsights(input)).toEqual({ success: false, code: "TIMEOUT" });
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "TIMEOUT" });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -83,7 +83,7 @@ it("retries a temporary outage once and counts both attempts", async () => {
   const fetch = mockProvider("recover");
   fetch.mockResolvedValueOnce(new Response("", { status: 503 }))
     .mockResolvedValueOnce(reply(JSON.stringify(result)));
-  expect((await generateProgrammeInsights(input)).success).toBe(true);
+  expect((await generateProgrammeInsights(prepared)).success).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(2);
   for (let i = 0; i < 28; i++) expect(reserveRequest("recover")).toBe(0);
   expect(reserveRequest("recover")).toBeGreaterThan(0);
@@ -92,7 +92,7 @@ it("retries a temporary outage once and counts both attempts", async () => {
 it("stops after two attempts during an outage", async () => {
   const fetch = mockProvider("down");
   fetch.mockImplementation(async () => new Response("", { status: 502 }));
-  expect(await generateProgrammeInsights(input)).toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
+  expect(await generateProgrammeInsights(prepared)).toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
@@ -100,9 +100,9 @@ it("honours provider cooldowns independently of the local request limit", async 
   vi.useFakeTimers({ toFake: ["Date"] });
   const fetch = mockProvider("limited");
   fetch.mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "12" } }));
-  expect(await generateProgrammeInsights(input)).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 12 });
+  expect(await generateProgrammeInsights(prepared)).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 12 });
   vi.setSystemTime(Date.now() + 5000);
-  expect(await generateProgrammeInsights(input)).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 7 });
+  expect(await generateProgrammeInsights(prepared)).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 7 });
   expect(fetch).toHaveBeenCalledTimes(1);
   vi.setSystemTime(Date.now() + 7000);
   expect(reserveRequest("limited")).toBe(0);
@@ -113,7 +113,7 @@ it("blocks request 31 per model and releases slots after 60 seconds", async () =
   vi.useFakeTimers({ toFake: ["Date"] });
   const fetch = mockProvider("busy");
   for (let i = 0; i < 30; i++) expect(reserveRequest("busy")).toBe(0);
-  expect(await generateProgrammeInsights(input)).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 60 });
+  expect(await generateProgrammeInsights(prepared)).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 60 });
   expect(fetch).not.toHaveBeenCalled();
   expect(reserveRequest("other")).toBe(0);
   vi.setSystemTime(Date.now() + 60_000);
@@ -121,7 +121,104 @@ it("blocks request 31 per model and releases slots after 60 seconds", async () =
 });
 
 it.runIf(process.env.RUN_GROQ_SERVICE === "1")("checks live structured analysis with fictional inputs", async () => {
-  const response = await generateProgrammeInsights(input);
+  const response = await generateProgrammeInsights(prepared);
   if (!response.success) throw new Error(response.code);
   expect(response.result.insights.length).toBeGreaterThan(0);
 }, 35_000);
+
+function citedResult() {
+  return {
+    executive_summary: "Attendance fell during the reporting period.",
+    insights: [{
+      id: "insight_001",
+      category: "concern",
+      title: "Attendance declined",
+      interpretation: "Attendance fell by 10 percentage points.",
+      limitation: "The cause is unknown.",
+      evidence_ids: ["metric_attendance", "alert_declining_attendance", "gap_causation"],
+    }],
+    recommendations: [{
+      id: "action_001",
+      title: "Review attendance",
+      action: "Check attendance registers.",
+      reason: "Investigate the decline.",
+      priority: "medium",
+      related_insight_ids: ["insight_001"],
+    }],
+    data_gaps: [{
+      evidence_id: "gap_causation",
+      description: "The cause is uncertain.",
+      impact: "Check other evidence before taking action.",
+    }],
+  };
+}
+
+it("accepts the four original source types and preserves all deterministic gaps", async () => {
+  const source = prepareAIInput({
+    programme: sampleProgramme,
+    records: sampleRecords,
+    fieldObservations: "Staff reported irregular attendance.",
+  });
+  if (!source.success) throw new Error("Expected valid analysis");
+  const original = structuredClone(source.input.dataGaps);
+  const output = citedResult();
+  output.insights[0].evidence_ids.push("note_001");
+  const fetch = mockProvider("grounded");
+  fetch.mockImplementation(async () => reply(JSON.stringify(output)));
+  expect(await generateProgrammeInsights(source)).toEqual({ success: true, result: output });
+  expect(source.input.dataGaps).toEqual(original);
+  for (const gap of original) {
+    expect(source.evidence.get(gap.id)).toEqual({ type: "data_gap", data: gap });
+  }
+  // The same note ID must not be accepted for a different request without notes.
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "INVALID_EVIDENCE" });
+});
+
+it.each(["metric_unknown", "alert_unknown", "gap_unknown", "note_unknown"])(
+  "rejects the entire response for one fabricated reference %s without retry",
+  async id => {
+    const output = citedResult();
+    output.insights[0].evidence_ids.push(id);
+    const fetch = mockProvider(id);
+    fetch.mockResolvedValueOnce(reply(JSON.stringify(output)));
+    expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "INVALID_EVIDENCE" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("rejects a fabricated gap explanation even when insight citations are valid", async () => {
+  const output = citedResult();
+  output.data_gaps[0].evidence_id = "gap_missing_attendance";
+  mockProvider("unknown-gap").mockResolvedValueOnce(reply(JSON.stringify(output)));
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "INVALID_EVIDENCE" });
+});
+
+it("rejects a gap reference that resolves to another source type", async () => {
+  const evidence = new Map(prepared.evidence);
+  evidence.set("gap_causation", { type: "observation", data: { id: "gap_causation", text: "Note" } });
+  mockProvider("wrong-type").mockResolvedValueOnce(reply(JSON.stringify(citedResult())));
+  expect(await generateProgrammeInsights({ ...prepared, evidence })).toEqual({
+    success: false, code: "INVALID_EVIDENCE",
+  });
+});
+
+it.each(["insight", "recommendation"])("rejects an %s ID that shadows a source ID", async kind => {
+  const output = citedResult();
+  if (kind === "insight") {
+    output.insights[0].id = "metric_attendance";
+    output.recommendations[0].related_insight_ids = ["metric_attendance"];
+  } else {
+    output.recommendations[0].id = "metric_attendance";
+  }
+  mockProvider(kind).mockResolvedValueOnce(reply(JSON.stringify(output)));
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "INVALID_EVIDENCE" });
+});
+
+it.each(["missing", "duplicate", "orphan"])("rejects %s references at the schema boundary", async kind => {
+  const output = citedResult();
+  if (kind === "missing") output.insights[0].evidence_ids = [];
+  if (kind === "duplicate") output.insights[0].evidence_ids.push("metric_attendance");
+  if (kind === "orphan") output.recommendations[0].related_insight_ids = ["insight_unknown"];
+  mockProvider(kind).mockResolvedValueOnce(reply(JSON.stringify(output)));
+  expect(await generateProgrammeInsights(prepared)).toEqual({ success: false, code: "INVALID_RESPONSE" });
+});

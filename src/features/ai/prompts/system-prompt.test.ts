@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { aiResponseSchema } from "../schemas/ai-response.schema";
 import { prepareAIInput } from "../server/analysis-input";
+import { hasValidEvidence } from "../server/validate-evidence";
 import { createGroqClient } from "../server/groq-client";
 import { systemPrompt } from "./system-prompt";
 
@@ -88,11 +89,6 @@ it.runIf(process.env.RUN_GROQ_PROMPT === "1").each(cases)(
       expect(result.insights.some(item => item.evidence_ids.includes("gap_missing_attendance"))).toBe(true);
     }
     expect(result.insights.length).toBeGreaterThan(0);
-    for (const item of result.insights) {
-      for (const id of item.evidence_ids) expect(prepared.evidence.has(id)).toBe(true);
-    }
-    for (const gap of result.data_gaps) {
-      expect(prepared.evidence.get(gap.evidence_id)?.type).toBe("data_gap");
-    }
+    expect(hasValidEvidence(result, prepared.evidence)).toBe(true);
   }, 75_000,
 );

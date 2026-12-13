@@ -102,7 +102,10 @@ RUN_GROQ_PROMPT=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run 
 ```
 
 The optional service check sends a fictional Project Udaan analysis to Groq
-and validates the structured response with Zod. It uses API quota and can
+and checks its structure with Zod and its references against the original
+analysis. An unknown citation rejects the whole result without a retry.
+The original data gaps remain independent of any AI explanations.
+The check uses API quota and can
 retry once during a transient outage. Run it separately from the prompt tests.
 
 ```sh
