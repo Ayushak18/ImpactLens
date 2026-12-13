@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Play } from "lucide-react";
+import { ArrowUpRight, Play } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { programmeSchema, type Programme } from "../schemas/programme.schema";
 import { validateUpload } from "../validate-upload";
+import { AnalysisError, requestAnalysis, type AnalysisPreview } from "@/features/analytics/request-analysis";
+import { AnalysisResults } from "./analysis-preview";
 import { CsvUpload, type UploadState } from "./csv-upload";
 
 const labels = {
@@ -50,10 +52,22 @@ function ProgrammeForm({ sample }: { sample: boolean }) {
     : "");
   const [touched, setTouched] = useState<Partial<Record<keyof Programme, boolean>>>({});
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const [summary, setSummary] = useState<AnalysisPreview | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const analysis = useRef<AbortController | null>(null);
+  useEffect(() => () => analysis.current?.abort(), []);
+
+  function clearAnalysis() {
+    setSummary(null);
+    setError("");
+  }
+
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
   async function selectFile(file: File | null) {
+    clearAnalysis();
     request.current?.abort();
     if (!file) {
       setUpload(null);
@@ -72,53 +86,90 @@ function ProgrammeForm({ sample }: { sample: boolean }) {
 
   const validation = programmeSchema.safeParse(programme);
   const records = sample ? sampleRecords : upload?.result?.records;
+  const ready = validation.success && !!records?.length;
+
+  async function generate() {
+    if (!ready || !records || analysis.current) return;
+    const controller = new AbortController();
+    analysis.current = controller;
+    setPending(true);
+    clearAnalysis();
+    try {
+      const result = await requestAnalysis(validation.data, records, controller.signal);
+      if (!controller.signal.aborted) setSummary(result);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(cause instanceof AnalysisError
+          ? cause.message
+          : "Could not generate analysis. Check your connection and try again.");
+      }
+    } finally {
+      analysis.current = null;
+      setPending(false);
+    }
+  }
+
   return (
-    <form className="space-y-5" onSubmit={event => event.preventDefault()}>
-      {sample && <p className="rounded-lg bg-teal-50 p-3 text-sm text-primary">Sample data · Your draft is preserved. Sample edits reset when you return.</p>}
-      <h2 className="text-2xl font-bold tracking-tight">Programme details</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {fields.map(field => {
-          const invalid = touched[field] && validation.error?.issues.some(issue => issue.path[0] === field);
-          const id = `${sample ? "sample" : "draft"}-${field}`;
-          return (
-            <div key={field} className={field === "objective" || field === "beneficiaries" ? "sm:col-span-2" : ""}>
-              <label htmlFor={id} className="mb-1 block text-xs font-semibold tracking-widest uppercase">{labels[field]}</label>
-              <input
-                id={id}
-                className={inputStyle}
-                required
-                value={programme[field]}
-                aria-invalid={!!invalid}
-                aria-describedby={invalid ? id + "-error" : undefined}
-                onChange={event => setProgramme({ ...programme, [field]: event.target.value })}
-                onBlur={() => setTouched({ ...touched, [field]: true })}
-              />
-              {invalid && <p id={id + "-error"} className="mt-1 text-sm text-destructive">Enter the {labels[field].toLowerCase()}.</p>}
-            </div>
-          );
-        })}
+    <form onSubmit={event => {
+      event.preventDefault();
+      void generate();
+    }}>
+      <fieldset disabled={pending} className="min-w-0 space-y-5">
+        {sample && <p className="rounded-lg bg-teal-50 p-3 text-sm text-primary">Sample data · Your draft is preserved. Sample edits reset when you return.</p>}
+        <h2 className="text-2xl font-bold tracking-tight">Programme details</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {fields.map(field => {
+            const invalid = touched[field] && validation.error?.issues.some(issue => issue.path[0] === field);
+            const id = `${sample ? "sample" : "draft"}-${field}`;
+            return (
+              <div key={field} className={field === "objective" || field === "beneficiaries" ? "sm:col-span-2" : ""}>
+                <label htmlFor={id} className="mb-1 block text-xs font-semibold tracking-widest uppercase">{labels[field]}</label>
+                <input
+                  id={id}
+                  className={inputStyle}
+                  required
+                  value={programme[field]}
+                  aria-invalid={!!invalid}
+                  aria-describedby={invalid ? id + "-error" : undefined}
+                  onChange={event => {
+                    clearAnalysis();
+                    setProgramme({ ...programme, [field]: event.target.value });
+                  }}
+                  onBlur={() => setTouched({ ...touched, [field]: true })}
+                />
+                {invalid && <p id={id + "-error"} className="mt-1 text-sm text-destructive">Enter the {labels[field].toLowerCase()}.</p>}
+              </div>
+            );
+          })}
+        </div>
+        {sample ? (
+          <p className="border-t border-border pt-4 font-medium">Sample monthly data · {sampleRecords.length} records</p>
+        ) : <CsvUpload upload={upload} onSelect={selectFile} />}
+        <label className="block">
+          <span className="text-xl font-bold tracking-tight">Field observations</span> <span className="text-sm text-muted-foreground">Optional</span>
+          <textarea
+            rows={3}
+            className={inputStyle + " mt-2"}
+            placeholder="For example, teachers requested more reading materials."
+            value={notes}
+            maxLength={noteLimit}
+            onChange={event => setNotes(event.target.value)}
+          />
+          <span className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
+            Leave out personal beneficiary details.
+            <span>{notes.length} / {noteLimit}</span>
+          </span>
+        </label>
+        <Button type="submit" disabled={!ready || pending} className="w-full text-base">
+          {pending ? "Generating analysis…" : "Generate analysis"}
+          <ArrowUpRight aria-hidden />
+        </Button>
+      </fieldset>
+      <div aria-live="polite" className="mt-4">
+        {pending && <p>Analysing monthly records…</p>}
+        {error && <p className="text-destructive">{error}</p>}
+        {summary && <AnalysisResults summary={summary} />}
       </div>
-      {sample ? (
-        <p className="border-t border-border pt-4 font-medium">Sample monthly data · {sampleRecords.length} records</p>
-      ) : <CsvUpload upload={upload} onSelect={selectFile} />}
-      <label className="block">
-        <span className="text-xl font-bold tracking-tight">Field observations</span> <span className="text-sm text-muted-foreground">Optional</span>
-        <textarea
-          rows={3}
-          className={inputStyle + " mt-2"}
-          placeholder="For example, teachers requested more reading materials."
-          value={notes}
-          maxLength={noteLimit}
-          onChange={event => setNotes(event.target.value)}
-        />
-        <span className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
-          Leave out personal beneficiary details.
-          <span>{notes.length} / {noteLimit}</span>
-        </span>
-      </label>
-      <p role="status" className="text-sm font-medium text-primary">
-        {validation.success && records?.length ? "Programme data ready for analysis." : "Complete the programme details and provide a valid CSV."}
-      </p>
     </form>
   );
 }
