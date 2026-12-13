@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Play } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { programmeSchema, type Programme } from "../schemas/programme.schema";
+import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
+import type { ProgrammeRecord } from "../schemas/programme-record.schema";
+import { initialSetup, setupReducer } from "../setup-state";
 import { validateUpload } from "../validate-upload";
 import { AnalysisError, requestAnalysis } from "@/features/analytics/request-analysis";
-import { AnalysisDashboard, type DashboardData } from "@/features/analytics/components/analysis-dashboard";
+import { AnalysisDashboard } from "@/features/analytics/components/analysis-dashboard";
 import { CsvUpload, type UploadState } from "./csv-upload";
 
 const labels = {
@@ -23,17 +26,53 @@ const noteLimit = 2000;
 const inputStyle = "w-full rounded-lg bg-muted px-3 py-2 outline-offset-2 focus:outline-2 focus:outline-ring aria-invalid:ring-1 aria-invalid:ring-destructive";
 
 export function ProgrammeSetup({ children, landscape }: { children: ReactNode; landscape: ReactNode }) {
-  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [pending, setPending] = useState(false);
-  const formProps = { pending, setPending, onResults: setDashboard };
-  const [sample, setSample] = useState(false);
+  const [state, dispatch] = useReducer(setupReducer, initialSetup);
+  const dashboard = state.status === "dashboard" ? state.data : null;
+  const sample = state.status === "dashboard" ? state.data.sample : state.sample;
+  const pending = state.status === "analysing";
+  const analysis = useRef<AbortController | null>(null);
+  useEffect(() => () => analysis.current?.abort(), []);
+
+  async function generate(input: AnalysisInput) {
+    // Block a second submit even before React renders the disabled button.
+    if (state.status !== "editing" || analysis.current) return;
+    const controller = new AbortController();
+    analysis.current = controller;
+    dispatch({ type: "submit" });
+    try {
+      const { programme, records, warnings } = input;
+      const summary = await requestAnalysis(programme, records, controller.signal);
+      if (!controller.signal.aborted) {
+        dispatch({ type: "completed", data: { programme, summary, warnings } });
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        dispatch({
+          type: "failed",
+          message: cause instanceof AnalysisError
+            ? cause.message
+            : "Could not generate analysis. Check your connection and try again.",
+        });
+      }
+    } finally {
+      analysis.current = null;
+    }
+  }
+
+  const formProps = {
+    pending,
+    onGenerate: generate,
+    error: state.status === "editing" ? state.error : undefined,
+    clearError: () => dispatch({ type: "clearError" }),
+  };
+
   return (
     <>
-      {dashboard && <AnalysisDashboard data={dashboard} onEdit={() => setDashboard(null)} />}
+      {dashboard && <AnalysisDashboard data={dashboard} onEdit={() => dispatch({ type: "edit" })} />}
       <div hidden={!!dashboard}>
         {landscape}
         <AppHeader>
-          <Button variant="outline" disabled={pending} onClick={() => setSample(!sample)}>
+          <Button variant="outline" disabled={pending} onClick={() => dispatch({ type: "toggleSample" })}>
             {!sample && <Play size={16} aria-hidden />}
             {sample ? "Return to my draft" : "Try sample data"}
           </Button>
@@ -41,7 +80,9 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
         <main className="grid grid-cols-1 items-start gap-8 pb-52 lg:grid-cols-[4fr_5fr] lg:pb-12">
           <div className="pt-6 lg:pt-16">{children}</div>
           <div className="min-w-0 rounded-3xl bg-card p-5 shadow-xl shadow-slate-900/5 sm:p-8">
-            <div hidden={sample}><ProgrammeForm {...formProps} sample={false} /></div>
+            <div hidden={sample}>
+              <ProgrammeForm {...formProps} sample={false} inactive={sample} />
+            </div>
             {sample && <ProgrammeForm {...formProps} sample />}
           </div>
         </main>
@@ -50,14 +91,22 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
   );
 }
 
-type FormProps = {
-  sample: boolean;
-  pending: boolean;
-  setPending: (pending: boolean) => void;
-  onResults: (data: DashboardData) => void;
+type AnalysisInput = {
+  programme: Programme;
+  records: ProgrammeRecord[];
+  warnings: ValidationWarning[];
 };
 
-function ProgrammeForm({ sample, pending, setPending, onResults }: FormProps) {
+type FormProps = {
+  sample: boolean;
+  inactive?: boolean;
+  pending: boolean;
+  error?: string;
+  clearError: () => void;
+  onGenerate: (input: AnalysisInput) => void;
+};
+
+function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerate }: FormProps) {
   const [programme, setProgramme] = useState<Programme>(sample ? sampleProgramme : {
     organisation: "", name: "", objective: "", beneficiaries: "",
   });
@@ -66,15 +115,11 @@ function ProgrammeForm({ sample, pending, setPending, onResults }: FormProps) {
     : "");
   const [touched, setTouched] = useState<Partial<Record<keyof Programme, boolean>>>({});
   const [upload, setUpload] = useState<UploadState | null>(null);
-  const [error, setError] = useState("");
-  const analysis = useRef<AbortController | null>(null);
-  useEffect(() => () => analysis.current?.abort(), []);
-
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
   async function selectFile(file: File | null) {
-    setError("");
+    clearError();
     request.current?.abort();
     if (!file) {
       setUpload(null);
@@ -95,40 +140,13 @@ function ProgrammeForm({ sample, pending, setPending, onResults }: FormProps) {
   const records = sample ? sampleRecords : upload?.result?.records;
   const ready = validation.success && !!records?.length;
 
-  async function generate() {
-    if (!ready || !records || analysis.current) return;
-    const controller = new AbortController();
-    analysis.current = controller;
-    setPending(true);
-    setError("");
-    try {
-      const result = await requestAnalysis(validation.data, records, controller.signal);
-      if (!controller.signal.aborted) {
-        onResults({
-          programme: validation.data,
-          summary: result,
-          sample,
-          warnings: upload?.result?.warnings ?? [],
-        });
-      }
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        setError(cause instanceof AnalysisError
-          ? cause.message
-          : "Could not generate analysis. Check your connection and try again.");
-      }
-    } finally {
-      analysis.current = null;
-      setPending(false);
-    }
-  }
-
   return (
     <form onSubmit={event => {
       event.preventDefault();
-      void generate();
+      if (!ready || !records || inactive) return;
+      onGenerate({ programme: validation.data, records, warnings: upload?.result?.warnings ?? [] });
     }}>
-      <fieldset disabled={pending} className="min-w-0 space-y-5">
+      <fieldset disabled={pending || inactive} className="min-w-0 space-y-5">
         {sample && <p className="rounded-lg bg-teal-50 p-3 text-sm text-primary">Sample data · Your draft is preserved. Sample edits reset when you return.</p>}
         <h2 className="text-2xl font-bold tracking-tight">Programme details</h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -146,7 +164,7 @@ function ProgrammeForm({ sample, pending, setPending, onResults }: FormProps) {
                   aria-invalid={!!invalid}
                   aria-describedby={invalid ? id + "-error" : undefined}
                   onChange={event => {
-                    setError("");
+                    clearError();
                     setProgramme({ ...programme, [field]: event.target.value });
                   }}
                   onBlur={() => setTouched({ ...touched, [field]: true })}
