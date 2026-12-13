@@ -17,7 +17,10 @@ const dashboardSchema = z.object({
       name: z.string(),
       unit: z.enum(["count", "percent", "score", "ratio", "currency"]),
       history: z.array(z.object({ month, value: z.number().nullable() })).min(1),
+      initial: z.number().nullable(),
       current: z.number().nullable(),
+      change: z.number().nullable(),
+      changeUnit: z.enum(["percent", "percentage_points", "points", "absolute"]),
     })).min(1),
   }),
 });
