@@ -85,6 +85,15 @@ data and disables retries for this check.
 RUN_GROQ_SMOKE=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/features/ai/server/groq-client.test.ts
 ```
 
+To evaluate the system prompt, run the opt-in command below. It sends four
+fictional scenarios to Groq, spaced apart to reduce rate limiting. The calls
+may use paid quota. Review the summaries and citations alongside test results.
+Valid evidence IDs alone cannot establish that an interpretation is correct.
+
+```sh
+RUN_GROQ_PROMPT=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/features/ai/prompts/system-prompt.test.ts --reporter=verbose
+```
+
 ## Verification
 
 Run `pnpm test` for a single Vitest run or `pnpm test:watch` to rerun tests as files change. Press `q` to exit watch mode. These unit tests run without the Next.js server.
