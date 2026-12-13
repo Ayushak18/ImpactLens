@@ -2,22 +2,27 @@ import { z } from "zod";
 import type { Programme } from "@/features/programme/schemas/programme.schema";
 import type { ProgrammeRecord } from "@/features/programme/schemas/programme-record.schema";
 
-// Validate the part of the response rendered by the setup screen.
-const previewSchema = z.object({
+const finding = z.object({ id: z.string(), title: z.string(), description: z.string() });
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+const dashboardSchema = z.object({
   success: z.literal(true),
   summary: z.object({
-    period: z.object({ start: z.string(), end: z.string() }),
+    period: z.object({ start: month, end: month }),
     recordCount: z.number().int().positive(),
+    alerts: z.array(finding),
+    dataGaps: z.array(finding),
     metrics: z.array(z.object({
       id: z.string(),
       name: z.string(),
       unit: z.enum(["count", "percent", "score", "ratio", "currency"]),
+      history: z.array(z.object({ month, value: z.number().nullable() })).min(1),
       current: z.number().nullable(),
     })).min(1),
   }),
 });
 
-export type AnalysisPreview = z.infer<typeof previewSchema>["summary"];
+export type AnalysisPreview = z.infer<typeof dashboardSchema>["summary"];
 
 export class AnalysisError extends Error {}
 
@@ -37,7 +42,7 @@ export async function requestAnalysis(
       ? "Check your programme details and monthly records before trying again."
       : "Analysis is unavailable. Please try again.");
   }
-  const parsed = previewSchema.safeParse(await response.json());
+  const parsed = dashboardSchema.safeParse(await response.json());
   if (!parsed.success) throw new AnalysisError("Incomplete analysis response. Please try again.");
   return parsed.data.summary;
 }

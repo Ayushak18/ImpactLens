@@ -22,6 +22,10 @@ it("requests the latest monthly metrics through the analysis route", async () =>
   useAnalysisRoute();
   const summary = await requestAnalysis(sampleProgramme, sampleRecords, signal);
   expect(summary.metrics).toHaveLength(8);
+  expect(summary.alerts).toHaveLength(3);
+  expect(summary.dataGaps).toHaveLength(4);
+  expect(summary.metrics.find(metric => metric.id === "metric_enrolment")?.history)
+    .toEqual(sampleRecords.map(({ month, enrolled }) => ({ month, value: enrolled })));
   expect(summary.period).toEqual({ start: "2026-09", end: "2026-11" });
   expect(summary.metrics.find(metric => metric.id === "metric_enrolment")?.current).toBe(260);
 });
