@@ -3,15 +3,16 @@ import { APIConnectionError, APIConnectionTimeoutError, APIError } from "groq-sd
 import { z } from "zod";
 import { systemPrompt } from "../prompts/system-prompt";
 import { aiResponseSchema, type AIAnalysisResult } from "../schemas/ai-response.schema";
-import { aiInputSchema, type AIInput } from "./analysis-input";
+import { aiInputSchema, type AIInput, type PreparedAnalysis } from "./analysis-input";
 import { createGroqClient } from "./groq-client";
 import { recordRateLimit, reserveRequest } from "./groq-rate-limit";
+import { hasValidEvidence } from "./validate-evidence";
 
 export type InsightResult =
   | { success: true; result: AIAnalysisResult }
   | { success: false; code: "RATE_LIMITED"; retryAfterSeconds: number }
   | { success: false; code: "INVALID_INPUT" | "NOT_CONFIGURED" | "TIMEOUT" |
-      "PROVIDER_UNAVAILABLE" | "INVALID_JSON" | "INVALID_RESPONSE" };
+      "PROVIDER_UNAVAILABLE" | "INVALID_JSON" | "INVALID_RESPONSE" | "INVALID_EVIDENCE" };
 
 // Groq receives the strict object shape. Zod enforces the remaining constraints locally.
 const schema = z.toJSONSchema(aiResponseSchema, {
@@ -38,7 +39,7 @@ function buildRequest(input: AIInput, model: string) {
   };
 }
 
-function parseResponse(content: string): InsightResult {
+function parseResponse(content: string, evidence: PreparedAnalysis["evidence"]): InsightResult {
   let value: unknown;
   try {
     value = JSON.parse(content);
@@ -46,13 +47,15 @@ function parseResponse(content: string): InsightResult {
     return { success: false, code: "INVALID_JSON" };
   }
   const parsed = aiResponseSchema.safeParse(value);
-  return parsed.success
-    ? { success: true, result: parsed.data }
-    : { success: false, code: "INVALID_RESPONSE" };
+  if (!parsed.success) return { success: false, code: "INVALID_RESPONSE" };
+  if (!hasValidEvidence(parsed.data, evidence)) return { success: false, code: "INVALID_EVIDENCE" };
+  return { success: true, result: parsed.data };
 }
 
-// Accept only the server-prepared input. Evidence resolution follows this step.
-export async function generateProgrammeInsights(input: AIInput): Promise<InsightResult> {
+// Keep the original lookup paired with the input. Only input goes to Groq.
+export async function generateProgrammeInsights(
+  { input, evidence }: PreparedAnalysis,
+): Promise<InsightResult> {
   const validated = aiInputSchema.safeParse(input);
   if (!validated.success) return { success: false, code: "INVALID_INPUT" };
   const provider = createGroqClient();
@@ -70,7 +73,7 @@ export async function generateProgrammeInsights(input: AIInput): Promise<Insight
       if (choice?.finish_reason !== "stop" || !choice.message?.content) {
         return { success: false, code: "INVALID_RESPONSE" };
       }
-      return parseResponse(choice.message.content);
+      return parseResponse(choice.message.content, evidence);
     } catch (error) {
       if (error instanceof APIError && error.status === 429) {
         const retryAfterSeconds = recordRateLimit(model, error.headers?.get("retry-after") ?? null);

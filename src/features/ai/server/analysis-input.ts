@@ -121,3 +121,5 @@ export function prepareAIInput(request: unknown) {
   const evidence = buildEvidenceLookup(summary, input.fieldObservations);
   return { success: true as const, input, evidence };
 }
+
+export type PreparedAnalysis = Extract<ReturnType<typeof prepareAIInput>, { success: true }>;
