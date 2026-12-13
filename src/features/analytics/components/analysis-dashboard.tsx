@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
 import type { Programme } from "@/features/programme/schemas/programme.schema";
 import { KpiCard } from "./kpi-card";
-import { displayValue, type Metric } from "../metric-display";
+import { PerformanceChart } from "./performance-chart";
+import { displayValue, monthLabel, type Metric } from "../metric-display";
 import type { DashboardSummary } from "../request-analysis";
 
 export type DashboardData = {
@@ -14,12 +15,6 @@ export type DashboardData = {
   sample: boolean;
   warnings: ValidationWarning[];
 };
-
-function monthLabel(month: string) {
-  return new Date(month + "-01T00:00:00Z").toLocaleDateString("en-GB", {
-    month: "short", year: "numeric", timeZone: "UTC",
-  });
-}
 
 function MonthlyHistory({ metrics }: { metrics: Metric[] }) {
   const [selected, setSelected] = useState(metrics[0].id);
@@ -35,21 +30,25 @@ function MonthlyHistory({ metrics }: { metrics: Metric[] }) {
       >
         {metrics.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      <div className="max-h-56 overflow-auto">
-        <table className="w-full text-left tabular-nums">
-          <thead className="sticky top-0 bg-card text-sm text-muted-foreground">
-            <tr><th scope="col">Reported month</th><th scope="col" className="text-right">{metric.name}</th></tr>
-          </thead>
-          <tbody>
-            {metric.history.map(({ month, value }) => (
-              <tr key={month} className="border-t border-border">
-                <th scope="row" className="py-2 font-normal">{monthLabel(month)}</th>
-                <td className="text-right">{displayValue(value, metric.unit)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <PerformanceChart key={metric.id} metric={metric} />
+      <details className="mt-4">
+        <summary className="cursor-pointer text-sm font-medium text-primary">View reported values</summary>
+        <div className="max-h-56 overflow-auto">
+          <table className="w-full text-left tabular-nums">
+            <thead className="sticky top-0 bg-card text-sm text-muted-foreground">
+              <tr><th scope="col">Reported month</th><th scope="col" className="text-right">{metric.name}</th></tr>
+            </thead>
+            <tbody>
+              {metric.history.map(({ month, value }) => (
+                <tr key={month} className="border-t border-border">
+                  <th scope="row" className="py-2 font-normal">{monthLabel(month)}</th>
+                  <td className="text-right">{displayValue(value, metric.unit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </section>
   );
 }

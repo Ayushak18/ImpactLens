@@ -40,3 +40,9 @@ export function comparisonLabel(metric: Comparison, singleMonth: boolean) {
   }[changeUnit];
   return { text: amount + suffix, tone: changeTone(id, change > 0), direction: change > 0 ? "Up" : "Down" };
 }
+
+export function monthLabel(month: string) {
+  return new Date(month + "-01T00:00:00Z").toLocaleDateString("en-GB", {
+    month: "short", year: "numeric", timeZone: "UTC",
+  });
+}
