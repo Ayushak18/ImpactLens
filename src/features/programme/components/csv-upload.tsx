@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Download, Upload } from "lucide-react";
 import type { ValidationResult } from "@/features/data-processing/types/validation.types";
 
@@ -14,6 +15,12 @@ type Props = {
 
 export function CsvUpload({ upload, onSelect }: Props) {
   const result = upload?.result;
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  function replaceSelection(file: File | null) {
+    fileInput.current?.focus();
+    onSelect(file);
+  }
   return (
     <section className="space-y-3 border-t border-border pt-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -29,6 +36,7 @@ export function CsvUpload({ upload, onSelect }: Props) {
         <span className="text-muted-foreground">Up to 1 MB</span>
         <input
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          ref={fileInput}
           type="file"
           accept=".csv,text/csv"
           onChange={(event) => {
@@ -42,13 +50,13 @@ export function CsvUpload({ upload, onSelect }: Props) {
         {upload && (
           <div className="flex items-center justify-between gap-3">
             <span className="break-all">{upload.file.name} ({Math.ceil(upload.file.size / 1024)} KB)</span>
-            <button type="button" className="text-primary underline" onClick={() => onSelect(null)}>Remove</button>
+            <button type="button" className="text-primary underline" onClick={() => replaceSelection(null)}>Remove</button>
           </div>
         )}
         {upload && !result && (upload.failed ? (
-          <p className="text-destructive">Could not validate this file. <button type="button" className="underline" onClick={() => onSelect(upload.file)}>Retry</button></p>
+          <p className="text-destructive">Could not validate this file. <button type="button" className="underline" onClick={() => replaceSelection(upload.file)}>Retry</button></p>
         ) : <p>Checking CSV…</p>)}
-        {result?.success && <p className="text-success">CSV validated · {result.records.length} monthly records</p>}
+        {result?.success && <p className="text-success">CSV validated · {result.records.length} monthly {result.records.length === 1 ? "record" : "records"}</p>}
         {result && [result.errors, result.warnings].map((issues, group) => issues.length > 0 && (
           <div key={group} className={group ? "text-warning" : "text-destructive"}>
             <strong>{group ? "Warnings" : "Errors"} ({issues.length})</strong>
