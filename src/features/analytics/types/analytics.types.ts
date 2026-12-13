@@ -29,6 +29,23 @@ export type Metric = {
   history: HistoricalValue[];
 };
 
+export type MetricComparison = Pick<
+  Metric,
+  "initial" | "current" | "change" | "changeUnit" | "unit"
+>;
+
+export type ProgrammeMetrics = {
+  enrolment: MetricComparison;
+  attendance: MetricComparison;
+  readingScore: MetricComparison;
+  teachers: MetricComparison;
+  childrenPerTeacher: MetricComparison;
+  assessmentCoverage: MetricComparison;
+  sessionCompletionRate: MetricComparison;
+  expenditure: MetricComparison;
+  totalExpenditure: number | null;
+};
+
 export type DataGap = {
   id: string;
   title: string;

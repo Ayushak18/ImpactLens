@@ -1,14 +1,10 @@
+import { getMonthIndex } from "../../programme/reporting-month";
 import type { ProgrammeRecord } from "../../programme/schemas/programme-record.schema";
 import type {
   ValidationError,
   ValidationResult,
   ValidationWarning,
 } from "../types/validation.types";
-
-function getMonthIndex(month: string): number {
-  const [year, number] = month.split("-").map(Number);
-  return year * 12 + number - 1;
-}
 
 function formatMonth(index: number): string {
   const year = String(Math.floor(index / 12)).padStart(4, "0");
