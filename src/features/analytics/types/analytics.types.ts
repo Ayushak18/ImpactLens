@@ -47,6 +47,7 @@ export type ProgrammeMetrics = {
 };
 
 export type DataGap = {
+  category: "missing_data" | "unavailable_calculation" | "limited_evidence" | "model_limitation";
   id: string;
   title: string;
   description: string;
@@ -69,8 +70,12 @@ export type Evidence =
 export type AnalyticalSummary = {
   period: { start: string; end: string };
   recordCount: number;
+  totalExpenditure: number | null;
   metrics: Metric[];
   alerts: Alert[];
   dataGaps: DataGap[];
   warnings: ValidationWarning[];
 };
+
+export type HistoricalMetricKey = Exclude<keyof ProgrammeMetrics, "totalExpenditure">;
+export type HistoricalTimeSeries = Record<HistoricalMetricKey, HistoricalValue[]>;
