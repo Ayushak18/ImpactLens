@@ -42,10 +42,9 @@ export function validateRecord(
 ): ValidationResult {
   const result = programmeRecordSchema.safeParse(record);
   const errors: ValidationError[] = [];
-  const warnings: ValidationWarning[] = [];
-  const month = programmeRecordSchema.shape.month.safeParse(record.month).data;
 
   if (!result.success) {
+    const month = programmeRecordSchema.shape.month.safeParse(record.month).data;
     for (const issue of result.error.issues) {
       const field = fields.safeParse(issue.path[0]).data;
       if (!field) {
@@ -75,6 +74,22 @@ export function validateRecord(
     }
   }
 
+  const warnings = getRecordWarnings(record, row, errors);
+  if (!result.success) {
+    const [first, ...rest] = errors;
+    return { success: false, records: [], errors: [first, ...rest], warnings };
+  }
+  return { success: true, records: [result.data], errors: [], warnings };
+}
+
+/** Row numbers refer to the caller’s input order, before chronological sorting. */
+export function getRecordWarnings(
+  record: NormalisedRecord,
+  row: number,
+  errors: readonly ValidationError[] = [],
+): ValidationWarning[] {
+  const warnings: ValidationWarning[] = [];
+  const month = programmeRecordSchema.shape.month.safeParse(record.month).data;
   for (const field of fields.options) {
     if (record[field] === null) {
       warnings.push({
@@ -118,9 +133,5 @@ export function validateRecord(
     });
   }
 
-  if (!result.success) {
-    const [first, ...rest] = errors;
-    return { success: false, records: [], errors: [first, ...rest], warnings };
-  }
-  return { success: true, records: [result.data], errors: [], warnings };
+  return warnings;
 }

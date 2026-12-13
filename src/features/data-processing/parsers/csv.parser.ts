@@ -1,9 +1,10 @@
 import Papa from "papaparse";
 
+import { MAX_RECORDS } from "../limits";
 import type { CsvParseResult, CsvRow } from "../types/csv.types";
 import type { ValidationError } from "../types/validation.types";
 
-export const MAX_RECORDS = 1000;
+export { MAX_RECORDS } from "../limits";
 
 export function parseCsv(csvText: string): CsvParseResult {
   if (!csvText.trim()) {
