@@ -13,6 +13,12 @@ pnpm dev
 
 Open [ImpactLens](http://localhost:3000) or check [GET /api/health](http://localhost:3000/api/health). A healthy server returns HTTP 200 with `{"status":"ok"}`.
 
+## CSV template
+
+With the development server running, [download the programme CSV](http://localhost:3000/templates/programme-template.csv). It includes three fictional Project Udaan examples from [the sample dataset](src/data/sample-programme.ts).
+
+Replace the example rows with fictional data. Keep all nine headers and use one row per month in `YYYY-MM` format. Enter attendance as a number such as `82` for 82% and expenditure in INR. Leave unavailable numerical values blank. Use `0` only for a recorded zero.
+
 ## Environment
 
 No credentials are required to run the current version. The future Groq integration will use `GROQ_API_KEY` for server-side authentication and `GROQ_MODEL` for model selection. Keep values in the ignored `.env.local` file. Leave the placeholders in `.env.example` empty.
