@@ -35,6 +35,10 @@ No credentials are required to run the current version. The future Groq integrat
 
 ## Verification
 
+Run `pnpm test` for a single Vitest run or `pnpm test:watch` to rerun tests as files change. Press `q` to exit watch mode. These unit tests run without the Next.js server.
+
+Other checks
+
 ```sh
 pnpm lint
 pnpm exec next typegen
