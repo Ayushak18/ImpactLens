@@ -15,9 +15,3 @@ export function chartHistory(history: Metric["history"]) {
   }
   return points;
 }
-
-export function chartMonth(index: number) {
-  const year = Math.floor(index / 12);
-  const month = String(index % 12 + 1).padStart(2, "0");
-  return String(year).padStart(4, "0") + "-" + month;
-}

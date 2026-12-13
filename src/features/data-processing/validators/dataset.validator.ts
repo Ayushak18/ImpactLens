@@ -1,16 +1,10 @@
-import { getMonthIndex } from "../../programme/reporting-month";
+import { formatMonth, getMonthIndex } from "../../programme/reporting-month";
 import type { ProgrammeRecord } from "../../programme/schemas/programme-record.schema";
 import type {
   ValidationError,
   ValidationResult,
   ValidationWarning,
 } from "../types/validation.types";
-
-function formatMonth(index: number): string {
-  const year = String(Math.floor(index / 12)).padStart(4, "0");
-  const month = String((index % 12) + 1).padStart(2, "0");
-  return `${year}-${month}`;
-}
 
 function detectMissingPeriods(months: readonly string[]): ValidationWarning[] {
   const warnings: ValidationWarning[] = [];

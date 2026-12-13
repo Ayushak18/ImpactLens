@@ -1,4 +1,4 @@
-import { getMonthIndex } from "../../programme/reporting-month";
+import { formatMonth, getMonthIndex } from "../../programme/reporting-month";
 import type { ProgrammeRecord } from "../../programme/schemas/programme-record.schema";
 import { metricDefinitions as m } from "../evidence";
 import type { DataGap, Metric } from "../types/analytics.types";
@@ -46,7 +46,9 @@ export function detectDataGaps(
         category: "missing_data",
         id: `gap_period_${before}_${after}`,
         title: "Missing reporting period",
-        description: `Missing monthly reports between ${before} and ${after} (${count}).`,
+        description: count === 1
+          ? `The file has no report for ${formatMonth(getMonthIndex(before) + 1)}.`
+          : `The file has no reports from ${formatMonth(getMonthIndex(before) + 1)} through ${formatMonth(getMonthIndex(after) - 1)} (${count} months).`,
         relatedMetricIds: allIds,
       });
     }
@@ -63,16 +65,21 @@ export function detectDataGaps(
     });
   }
 
-  const ratios = [m.childrenPerTeacher, m.assessmentCoverage, m.sessionCompletionRate];
+  const requirements = new Map<string, string>([
+    [m.childrenPerTeacher.id, "enrolment and a teacher count above zero"],
+    [m.assessmentCoverage.id, "the number assessed and enrolment above zero"],
+    [m.sessionCompletionRate.id, "the number of sessions conducted and at least one planned session"],
+  ]);
   for (const metric of metrics) {
-    if (ratios.some((ratio) => ratio.id === metric.id)) {
+    const required = requirements.get(metric.id);
+    if (required) {
       const months = metric.history.filter((p) => p.value === null).map((p) => p.month);
       if (months.length) {
         gaps.push({
           category: "unavailable_calculation",
           id: `gap_calculation_${metric.id}`,
           title: `${metric.name} unavailable`,
-          description: `Check for missing inputs or a zero denominator for ${months.join(", ")}.`,
+          description: `For ${months.join(", ")}, check ${required}.`,
           relatedMetricIds: [metric.id],
         });
       }
@@ -83,8 +90,8 @@ export function detectDataGaps(
         id: `gap_change_${metric.id}`,
         title: `${metric.name} change unavailable`,
         description: metric.changeUnit === "percent" && metric.initial === 0
-          ? "Relative change is undefined from a zero baseline."
-          : "The first and last reports do not support a finite comparison.",
+          ? "A percentage change cannot be calculated when the starting value is zero."
+          : "Check that the first and last months both have usable values.",
         relatedMetricIds: [metric.id],
       });
     }
@@ -95,7 +102,7 @@ export function detectDataGaps(
       category: "unavailable_calculation",
       id: "gap_total_expenditure",
       title: "Total expenditure unavailable",
-      description: "A total requires a finite sum and known expenditure for every reporting month.",
+      description: "Check the expenditure amount for every month, including any missing reports.",
       relatedMetricIds: [m.expenditure.id],
     });
   }

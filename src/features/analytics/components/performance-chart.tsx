@@ -1,13 +1,14 @@
+import { formatMonth } from "@/features/programme/reporting-month";
 import { useId } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { chartHistory, chartMonth } from "../chart-history";
+import { chartHistory } from "../chart-history";
 import { displayValue, monthLabel, type Metric } from "../metric-display";
 
 export function PerformanceChart({ metric }: { metric: Metric }) {
   const gradient = useId();
   const points = chartHistory(metric.history);
   const available = points.filter(point => point.value !== null);
-  const formatMonth = (index: number) => monthLabel(chartMonth(index));
+  const formatTickMonth = (index: number) => monthLabel(formatMonth(index));
 
   if (!available.length) {
     return <p role="status">No values reported for {metric.name.toLowerCase()}.</p>;
@@ -15,7 +16,7 @@ export function PerformanceChart({ metric }: { metric: Metric }) {
   if (points.length === 1) {
     return (
       <p role="status">
-        {formatMonth(points[0].index)} · {displayValue(points[0].value, metric.unit)}.
+        {formatTickMonth(points[0].index)} · {displayValue(points[0].value, metric.unit)}.
         Only one month was reported.
       </p>
     );
@@ -48,7 +49,7 @@ export function PerformanceChart({ metric }: { metric: Metric }) {
               type="number"
               domain={["dataMin", "dataMax"]}
               ticks={points.map(point => point.index)}
-              tickFormatter={formatMonth}
+              tickFormatter={formatTickMonth}
               tick={{ fontSize: 11, fill: "#475569" }}
               interval="preserveStartEnd"
               minTickGap={16}
@@ -72,7 +73,7 @@ export function PerformanceChart({ metric }: { metric: Metric }) {
                 if (!active || !point) return null;
                 return (
                   <div className="rounded-xl border border-border bg-card p-3 text-sm shadow-md">
-                    <p>{formatMonth(point.index)}</p>
+                    <p>{formatTickMonth(point.index)}</p>
                     <strong>{point.reported ? displayValue(point.value, metric.unit) : "No report"}</strong>
                   </div>
                 );

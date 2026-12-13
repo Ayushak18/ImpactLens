@@ -1,5 +1,6 @@
+import { formatMonth } from "@/features/programme/reporting-month";
 import { expect, it } from "vitest";
-import { chartHistory, chartMonth } from "./chart-history";
+import { chartHistory } from "./chart-history";
 
 it("keeps a reported zero and an unavailable value distinct across years", () => {
   const points = chartHistory([
@@ -9,7 +10,7 @@ it("keeps a reported zero and an unavailable value distinct across years", () =>
   ]);
   expect(points.map(point => point.value)).toEqual([0, null, 4]);
   expect(points.every(point => point.reported)).toBe(true);
-  expect(points.map(point => chartMonth(point.index))).toEqual(["2025-12", "2026-01", "2026-02"]);
+  expect(points.map(point => formatMonth(point.index))).toEqual(["2025-12", "2026-01", "2026-02"]);
 });
 
 it("breaks the line for an absent month without inventing a report", () => {
@@ -19,7 +20,7 @@ it("breaks the line for an absent month without inventing a report", () => {
   ]);
   expect(points).toHaveLength(3);
   expect(points[1]).toMatchObject({ value: null, reported: false });
-  expect(chartMonth(points[1].index)).toBe("2025-12");
+  expect(formatMonth(points[1].index)).toBe("2025-12");
 });
 
 it("keeps calendar spacing across a long gap without allocating each month", () => {
