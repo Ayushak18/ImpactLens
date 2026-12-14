@@ -6,6 +6,7 @@ import { POST } from "./route";
 
 const url = "http://localhost/api/programme/validate";
 const template = readFileSync("public/templates/programme-template.csv", "utf8");
+const [header, firstRow, secondRow] = template.trimEnd().split(/\r?\n/);
 
 function upload(data = template, name = "data.csv") {
   const form = new FormData();
@@ -86,6 +87,34 @@ describe("POST /api/programme/validate", () => {
 
   it("rejects an empty CSV", async () => {
     await expectFailure(upload(""), 422, "EMPTY_FILE");
+  });
+
+  it.each([
+    {
+      csv: [header, firstRow, '"unclosed'].join("\n"),
+      error: { code: "MALFORMED_CSV", row: 3 },
+    },
+    {
+      csv: [header, firstRow].map(line => line.slice(0, line.lastIndexOf(","))).join("\n"),
+      error: { code: "MISSING_HEADER", field: "expenditure" },
+    },
+    {
+      csv: `${header}, attendance\n${firstRow},82`,
+      error: { code: "DUPLICATE_HEADER", field: "attendance" },
+    },
+    {
+      csv: [header, firstRow, secondRow, firstRow].join("\n"),
+      error: { code: "DUPLICATE_MONTH", month: "2026-09" },
+    },
+    {
+      csv: template.replace("2026-10", "10/2026"),
+      error: { code: "INVALID_MONTH", field: "month", row: 3 },
+    },
+  ])("blocks $error.code without returning partial records", async ({ csv, error }) => {
+    expect(await submit(upload(csv), 422)).toMatchObject({
+      success: false, records: [],
+      errors: [{ ...error, severity: "error", message: expect.stringMatching(/\S/) }],
+    });
   });
 
   it("returns a field-specific error without partial records", async () => {
