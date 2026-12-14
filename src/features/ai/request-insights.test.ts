@@ -67,6 +67,42 @@ it.each([
   await expect(requestInsights(input, signal)).rejects.toThrow();
 });
 
+it.each([
+  ["12", 30, 12],
+  ["invalid", 30, 30],
+  [null, undefined, 60],
+] as const)("respects rate limits with Retry-After %s", async (header, retryAfterSeconds, seconds) => {
+  const headers = new Headers();
+  if (header) headers.set("Retry-After", header);
+  const fetchMock = vi.fn(async () => Response.json({ retryAfterSeconds }, { status: 429, headers }));
+  vi.stubGlobal("fetch", fetchMock);
+  const start = Date.now();
+  const error = await requestInsights(input, signal).catch(error => error);
+  expect(error.retryAt).toBeGreaterThanOrEqual(start + seconds * 1000);
+  expect(error.retryAt).toBeLessThanOrEqual(Date.now() + seconds * 1000);
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [503, "NOT_CONFIGURED", false, "configured"],
+  [503, "PROVIDER_UNAVAILABLE", true, "temporarily unavailable"],
+  [422, "INVALID_INPUT", false, "Edit your inputs"],
+  [504, "TIMEOUT", true, "timed out"],
+  [502, "INVALID_AI_RESPONSE", true, "verified"],
+] as const)("handles %s %s safely", async (status, code, retryable, message) => {
+  const errors = [{ code, message: "private provider details" }];
+  vi.stubGlobal("fetch", async () => Response.json({ errors }, { status }));
+  const error = await requestInsights(input, signal).catch(error => error);
+  expect(error.retryable).toBe(retryable);
+  const html = renderToStaticMarkup(createElement(AISection, {
+    state: { status: "unavailable", message: error.message, retryable: error.retryable },
+    onRetry: vi.fn(),
+  }));
+  expect(html).toContain(message);
+  expect(html).not.toContain("private provider details");
+  expect(html.includes("Retry AI insights")).toBe(retryable);
+});
+
 it("withholds findings with missing citations", async () => {
   vi.stubGlobal("fetch", async () => Response.json({ success: true, result, evidence: [note] }));
   await expect(requestInsights(input, signal)).rejects.toThrow("could not be verified");

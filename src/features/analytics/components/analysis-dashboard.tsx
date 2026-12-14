@@ -56,7 +56,7 @@ function MonthlyHistory({ metrics }: { metrics: Metric[] }) {
   );
 }
 
-export function AnalysisDashboard({ data, onEdit }: { data: DashboardData; onEdit: () => void }) {
+export function AnalysisDashboard({ data, onEdit, onRetry }: { data: DashboardData; onRetry?: () => void; onEdit: () => void }) {
   const { programme, sample, summary, warnings } = data;
   const { period, metrics, alerts, dataGaps } = summary;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -118,7 +118,7 @@ export function AnalysisDashboard({ data, onEdit }: { data: DashboardData; onEdi
           </section>
         </div>
         <DataLimitations gaps={dataGaps} metrics={metrics} warnings={warnings} />
-        <AISection state={data.ai} />
+        <AISection state={data.ai} onRetry={onRetry} />
       </main>
     </>
   );

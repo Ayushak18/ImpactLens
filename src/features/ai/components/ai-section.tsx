@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { useEffect, useId, useState } from "react";
 import { Sparkles } from "lucide-react";
 import type { Evidence } from "@/features/analytics/types/analytics.types";
 import { displayValue, monthLabel } from "@/features/analytics/metric-display";
@@ -6,7 +7,8 @@ import type { AIAnalysisResult } from "../schemas/ai-response.schema";
 
 // The ready state is for validated results only. Raw model output stays outside the UI.
 export type AISectionState =
-  | { status: "loading" | "unavailable" }
+  | { status: "loading" }
+  | { status: "unavailable"; message?: string; retryAt?: number; retryable?: boolean }
   | {
       status: "ready";
       evidence: ReadonlyMap<string, Evidence>;
@@ -129,11 +131,31 @@ function Findings({ result, evidence }: Ready) {
   );
 }
 
-export function AISection({ state }: { state: AISectionState }) {
+function RetryButton({ retryAt = 0, onRetry }: { retryAt?: number; onRetry: () => void }) {
+  const [remaining, setRemaining] = useState(() => Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)));
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setRemaining(seconds);
+      if (!seconds) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [retryAt]);
+
+  return (
+    <Button variant="outline" disabled={remaining > 0} onClick={onRetry}>
+      {remaining ? `Retry in ${remaining}s` : "Retry AI insights"}
+    </Button>
+  );
+}
+
+export function AISection({ state, onRetry }: { state: AISectionState; onRetry?: () => void }) {
   return (
     <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="AI insights">
-      <h2 className="flex flex-wrap items-center gap-2 font-semibold">
+      <h2 aria-live="polite" className="flex flex-wrap items-center gap-2 font-semibold">
         <Sparkles aria-hidden className="size-5 text-insight" /> AI insights
+        {state.status === "ready" && <span className="sr-only">Results ready</span>}
         {state.status === "unavailable" && (
           <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">Unavailable</span>
         )}
@@ -142,8 +164,11 @@ export function AISection({ state }: { state: AISectionState }) {
         <p role="status" className="text-sm text-muted-foreground">
           {state.status === "loading"
             ? "Preparing insights and recommendations. You can continue exploring the dashboard."
-            : "The numerical dashboard is available without AI insights or recommendations."}
+            : <>{state.message} The numerical dashboard is available without AI insights or recommendations.</>}
         </p>
+      )}
+      {state.status === "unavailable" && state.retryable && onRetry && (
+        <RetryButton retryAt={state.retryAt} onRetry={onRetry} />
       )}
     </section>
   );

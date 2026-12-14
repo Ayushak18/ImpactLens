@@ -12,7 +12,7 @@ import type { ProgrammeRecord } from "../schemas/programme-record.schema";
 import { initialSetup, setupReducer } from "../setup-state";
 import { validateUpload } from "../validate-upload";
 import { AnalysisError, requestAnalysis } from "@/features/analytics/request-analysis";
-import { requestInsights } from "@/features/ai/request-insights";
+import { InsightsError, rateLimitError, requestInsights } from "@/features/ai/request-insights";
 import { AnalysisDashboard } from "@/features/analytics/components/analysis-dashboard";
 import { CsvUpload, type UploadState } from "./csv-upload";
 
@@ -43,6 +43,37 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
   const analysis = useRef<AbortController | null>(null);
   useEffect(() => () => analysis.current?.abort(), []);
 
+  const submitted = useRef<AnalysisInput | null>(null);
+  const cooldown = useRef(0);
+
+  async function loadInsights(input: AnalysisInput, controller: AbortController) {
+    try {
+      if (cooldown.current > Date.now()) throw rateLimitError(cooldown.current);
+      const ai = await requestInsights(input, controller.signal);
+      if (!controller.signal.aborted) dispatch({ type: "insights", ai });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const { message, retryAt, retryable } = cause instanceof InsightsError
+        ? cause
+        : new InsightsError("Could not reach the AI service. Check your connection.");
+      cooldown.current = retryAt ?? 0;
+      submitted.current = retryable ? input : null;
+      dispatch({ type: "insights", ai: { status: "unavailable", message, retryAt, retryable } });
+    } finally {
+      if (analysis.current === controller) analysis.current = null;
+    }
+  }
+
+  function retryInsights() {
+    if (!submitted.current || analysis.current || cooldown.current > Date.now()) return;
+    const input = submitted.current;
+    submitted.current = null;
+    const controller = new AbortController();
+    analysis.current = controller;
+    dispatch({ type: "insights", ai: { status: "loading" } });
+    void loadInsights(input, controller);
+  }
+
   async function generate(input: AnalysisInput) {
     // Block a second submit even before React renders the disabled button.
     if (state.status !== "editing" || analysis.current) return;
@@ -55,9 +86,7 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
       if (controller.signal.aborted) return;
       dispatch({ type: "completed", data: { programme, summary, warnings } });
 
-      const ai = await requestInsights(input, controller.signal)
-        .catch(() => ({ status: "unavailable" as const }));
-      if (!controller.signal.aborted) dispatch({ type: "insights", ai });
+      await loadInsights(input, controller);
     } catch (cause) {
       if (!controller.signal.aborted) {
         dispatch({
@@ -81,7 +110,8 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
 
   return (
     <>
-      {dashboard && <AnalysisDashboard data={dashboard} onEdit={() => {
+      {dashboard && <AnalysisDashboard data={dashboard} onRetry={retryInsights} onEdit={() => {
+        submitted.current = null;
         analysis.current?.abort();
         analysis.current = null;
         returningToForm.current = true;
