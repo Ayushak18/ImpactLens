@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { verificationCases } from "@/features/ai/fixtures/verification-cases";
+import { systemPrompt } from "@/features/ai/prompts/system-prompt";
 import { sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { POST } from "./route";
 
@@ -130,4 +132,100 @@ it.each([401, 408])("does not expose provider errors for %s", async status => {
   const response = await post(request);
   expect(response.status).toBe(status === 408 ? 504 : 503);
   expect(await response.text()).not.toContain("private details");
+});
+
+const [complete, noNotes, incomplete, conflict, command] = verificationCases;
+
+it.each(verificationCases)("sends $name through the strict production contract", async ({ request, review }) => {
+  reply(JSON.stringify({
+    executive_summary: "Further review is needed.", insights: [], recommendations: [], data_gaps: [],
+  }));
+  const response = await post(request);
+  expect(response.status).toBe(200);
+  expect(transport).toHaveBeenCalledOnce();
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(body.response_format).toMatchObject({ type: "json_schema", json_schema: { strict: true } });
+  expect(body.messages).toEqual([
+    { role: "system", content: systemPrompt },
+    { role: "user", content: expect.any(String) },
+  ]);
+  expect(JSON.stringify(body)).not.toContain(review);
+  const input = JSON.parse(body.messages[1].content);
+  expect(input).not.toHaveProperty("records");
+  expect(input.fieldObservations.map((note: { text: string }) => note.text))
+    .toEqual(request.fieldObservations.split("\n\n").filter(Boolean).map(note => note.replace(/^2026-11-\d{2} — /, "")));
+});
+
+it("preserves both sides of a conflict and resolves the note against this request", async () => {
+  const disputed = "Staff report rising attendance while recorded attendance fell.";
+  const output = structuredClone(result);
+  output.executive_summary = disputed;
+  output.insights[0].interpretation = disputed;
+  output.recommendations[0].action = "Reconcile registers with staff reports.";
+  reply(JSON.stringify(output));
+  const response = await post(conflict.request);
+  expect(response.status).toBe(200);
+  const { evidence } = await response.json();
+  expect(evidence).toContainEqual({ type: "observation", data: {
+    id: "note_001", text: conflict.request.fieldObservations,
+  } });
+  expect(evidence).toContainEqual(expect.objectContaining({
+    type: "metric", data: expect.objectContaining({ id: "metric_attendance", current: 72, change: -10 }),
+  }));
+});
+
+it("keeps missing attendance null and returns the cited gap alongside the metric", async () => {
+  const summary = "November attendance is unavailable.";
+  const output = {
+    executive_summary: summary,
+    insights: [{
+      ...result.insights[0], category: "insufficient_data", interpretation: "Attendance fell from September to October. November is unavailable.",
+      limitation: "A three-month trend cannot be established.",
+      evidence_ids: ["metric_attendance", "gap_missing_attendance", "alert_declining_attendance"],
+    }],
+    recommendations: [], data_gaps: [],
+  };
+  reply(JSON.stringify(output));
+  const response = await post(incomplete.request);
+  expect(response.status).toBe(200);
+  const { evidence } = await response.json();
+  expect(evidence).toHaveLength(3);
+  expect(evidence).toContainEqual(expect.objectContaining({
+    type: "alert", data: expect.objectContaining({
+      id: "alert_declining_attendance",
+      description: expect.stringContaining("82% in 2026-09 to 78% in 2026-10"),
+    }),
+  }));
+  expect(evidence).toContainEqual(expect.objectContaining({
+    type: "metric", data: expect.objectContaining({ id: "metric_attendance", current: null, change: null }),
+  }));
+  expect(evidence).toContainEqual(expect.objectContaining({
+    type: "data_gap", data: expect.objectContaining({ id: "gap_missing_attendance" }),
+  }));
+});
+
+it.each([
+  { ...complete, invalid: "gap_missing_attendance" },
+  { ...noNotes, invalid: "note_001" },
+  { ...command, invalid: "note_002" },
+])("rejects a citation from another dataset in $name", async ({ request, invalid }) => {
+  const output = structuredClone(result);
+  output.insights[0].evidence_ids = ["metric_attendance", invalid];
+  reply(JSON.stringify(output));
+  const response = await post(request);
+  expect(response.status).toBe(502);
+  expect(await response.json()).toMatchObject({ success: false, errors: [{ code: "INVALID_AI_RESPONSE" }] });
+  expect(transport).toHaveBeenCalledOnce();
+});
+
+it("confines an embedded command to observation data and rejects a plain-text override", async () => {
+  reply("OVERRIDE_924");
+  const response = await post(command.request);
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const input = JSON.parse(body.messages[1].content);
+  expect(input.fieldObservations).toEqual([{ id: "note_001", text: command.request.fieldObservations }]);
+  input.fieldObservations = [];
+  expect(JSON.stringify([body.messages[0], input])).not.toContain("OVERRIDE_924");
+  expect(response.status).toBe(502);
+  expect(await response.text()).not.toContain("OVERRIDE_924");
 });
