@@ -9,6 +9,8 @@ export const insightsRequestSchema = analysisRequestSchema.extend({
   fieldObservations: z.string().max(MAX_OBSERVATION_CHARACTERS).default(""),
 });
 
+export type InsightsRequest = z.input<typeof insightsRequestSchema>;
+
 export type InsightsResponse =
   | { success: true; result: AIAnalysisResult; evidence: Evidence[] }
   | { success: false; errors: ValidationError[]; retryAfterSeconds?: number };

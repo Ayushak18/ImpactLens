@@ -12,6 +12,7 @@ import type { ProgrammeRecord } from "../schemas/programme-record.schema";
 import { initialSetup, setupReducer } from "../setup-state";
 import { validateUpload } from "../validate-upload";
 import { AnalysisError, requestAnalysis } from "@/features/analytics/request-analysis";
+import { requestInsights } from "@/features/ai/request-insights";
 import { AnalysisDashboard } from "@/features/analytics/components/analysis-dashboard";
 import { CsvUpload, type UploadState } from "./csv-upload";
 
@@ -51,9 +52,12 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
     try {
       const { programme, records, warnings } = input;
       const summary = await requestAnalysis(programme, records, controller.signal);
-      if (!controller.signal.aborted) {
-        dispatch({ type: "completed", data: { programme, summary, warnings } });
-      }
+      if (controller.signal.aborted) return;
+      dispatch({ type: "completed", data: { programme, summary, warnings } });
+
+      const ai = await requestInsights(input, controller.signal)
+        .catch(() => ({ status: "unavailable" as const }));
+      if (!controller.signal.aborted) dispatch({ type: "insights", ai });
     } catch (cause) {
       if (!controller.signal.aborted) {
         dispatch({
@@ -64,7 +68,7 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
         });
       }
     } finally {
-      analysis.current = null;
+      if (analysis.current === controller) analysis.current = null;
     }
   }
 
@@ -78,6 +82,8 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
   return (
     <>
       {dashboard && <AnalysisDashboard data={dashboard} onEdit={() => {
+        analysis.current?.abort();
+        analysis.current = null;
         returningToForm.current = true;
         dispatch({ type: "edit" });
       }} />}
@@ -112,6 +118,7 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
 type AnalysisInput = {
   programme: Programme;
   records: ProgrammeRecord[];
+  fieldObservations: string;
   warnings: ValidationWarning[];
 };
 
@@ -162,7 +169,7 @@ function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerat
     <form onSubmit={event => {
       event.preventDefault();
       if (!ready || !records || inactive) return;
-      onGenerate({ programme: validation.data, records, warnings: upload?.result?.warnings ?? [] });
+      onGenerate({ programme: validation.data, records, fieldObservations: notes, warnings: upload?.result?.warnings ?? [] });
     }}>
       <fieldset disabled={pending || inactive} className="min-w-0 space-y-5">
         {sample && <p className="rounded-lg bg-teal-50 p-3 text-sm text-primary">Sample data · Your draft is preserved. Sample edits reset when you return.</p>}
@@ -210,6 +217,10 @@ function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerat
             <span>{notes.length} / {noteLimit}</span>
           </span>
         </label>
+        <p className="text-sm text-muted-foreground">
+          For AI insights, programme details, calculated results and field observations go to Groq.
+          Use fictional data only.
+        </p>
         <Button type="submit" disabled={!ready || pending} className="w-full text-base">
           {pending ? "Generating analysis…" : "Generate analysis"}
           <ArrowUpRight aria-hidden />

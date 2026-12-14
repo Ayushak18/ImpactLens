@@ -68,7 +68,7 @@ function Findings({ result, evidence }: Ready) {
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">AI interpretation · Review the evidence before taking action.</p>
+      <p className="text-sm text-muted-foreground">AI-generated interpretation · Review the evidence before taking action.</p>
       <section>
         <h3 className="font-semibold">Executive summary</h3>
         <p>{result.executive_summary}</p>
@@ -100,7 +100,7 @@ function Findings({ result, evidence }: Ready) {
           <h3 className="font-semibold">Recommended actions</h3>
           {result.recommendations.map(item => (
             <article key={item.id} className="space-y-2 rounded-xl border border-border p-4">
-              <p className="text-sm capitalize">{item.priority} priority</p>
+              <p className="text-sm">Suggested priority · {item.priority}</p>
               <h4 className="font-semibold">{item.title}</h4>
               <p>{item.action}</p>
               <p className="text-sm"><strong>Reason</strong> · {item.reason}</p>

@@ -18,7 +18,7 @@ it.each([false, true])("returns to the original input mode after editing (sample
   const editing = sample ? setupReducer(initialSetup, { type: "toggleSample" }) : initialSetup;
   const pending = setupReducer(editing, { type: "submit" });
   const dashboard = setupReducer(pending, { type: "completed", data });
-  expect(dashboard).toEqual({ status: "dashboard", data: { ...data, sample } });
+  expect(dashboard).toEqual({ status: "dashboard", data: { ...data, sample, ai: { status: "loading" } } });
   expect(setupReducer(dashboard, { type: "edit" })).toEqual(editing);
 });
 
@@ -42,4 +42,14 @@ it("ignores results outside an active request", () => {
   const pending = setupReducer(initialSetup, { type: "submit" });
   const dashboard = setupReducer(pending, { type: "completed", data });
   expect(setupReducer(dashboard, { type: "failed", message: "Late error" })).toBe(dashboard);
+});
+
+it("keeps numerical results available on AI failure and ignores late updates after editing", () => {
+  const pending = setupReducer(initialSetup, { type: "submit" });
+  const dashboard = setupReducer(pending, { type: "completed", data });
+  const action = { type: "insights", ai: { status: "unavailable" } } as const;
+  const unavailable = setupReducer(dashboard, action);
+  expect(unavailable).toEqual({ status: "dashboard", data: { ...data, sample: false, ai: action.ai } });
+  const editing = setupReducer(dashboard, { type: "edit" });
+  expect(setupReducer(editing, action)).toBe(editing);
 });

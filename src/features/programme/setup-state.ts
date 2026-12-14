@@ -10,7 +10,8 @@ type Action =
   | { type: "clearError" }
   | { type: "submit" }
   | { type: "failed"; message: string }
-  | { type: "completed"; data: Omit<DashboardData, "sample"> }
+  | { type: "completed"; data: Omit<DashboardData, "sample" | "ai"> }
+  | { type: "insights"; ai: DashboardData["ai"] }
   | { type: "edit" };
 
 export const initialSetup: SetupState = { status: "editing", sample: false };
@@ -27,10 +28,13 @@ export function setupReducer(state: SetupState, action: Action): SetupState {
         return { status: "editing", sample: state.sample, error: action.message };
       }
       if (action.type === "completed") {
-        return { status: "dashboard", data: { ...action.data, sample: state.sample } };
+        return { status: "dashboard", data: { ...action.data, sample: state.sample, ai: { status: "loading" } } };
       }
       return state;
     case "dashboard":
+      if (action.type === "insights") {
+        return { ...state, data: { ...state.data, ai: action.ai } };
+      }
       return action.type === "edit" ? { status: "editing", sample: state.data.sample } : state;
   }
 }

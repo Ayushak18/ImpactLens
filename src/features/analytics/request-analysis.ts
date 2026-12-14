@@ -1,30 +1,16 @@
 import { z } from "zod";
 import type { Programme } from "@/features/programme/schemas/programme.schema";
 import type { ProgrammeRecord } from "@/features/programme/schemas/programme-record.schema";
-
-const finding = z.object({ id: z.string(), title: z.string(), description: z.string() });
-const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+import { alertSchema, dataGapSchema, metricSchema, reportingMonthSchema } from "./schemas/evidence.schema";
 
 const dashboardSchema = z.object({
   success: z.literal(true),
   summary: z.object({
-    period: z.object({ start: month, end: month }),
+    period: z.object({ start: reportingMonthSchema, end: reportingMonthSchema }),
     recordCount: z.number().int().positive(),
-    alerts: z.array(finding),
-    dataGaps: z.array(finding.extend({
-      category: z.enum(["missing_data", "unavailable_calculation", "limited_evidence", "model_limitation"]),
-      relatedMetricIds: z.array(z.string()),
-    })),
-    metrics: z.array(z.object({
-      id: z.string(),
-      name: z.string(),
-      unit: z.enum(["count", "percent", "score", "ratio", "currency"]),
-      history: z.array(z.object({ month, value: z.number().nullable() })).min(1),
-      initial: z.number().nullable(),
-      current: z.number().nullable(),
-      change: z.number().nullable(),
-      changeUnit: z.enum(["percent", "percentage_points", "points", "absolute"]),
-    })).min(1),
+    alerts: z.array(alertSchema),
+    dataGaps: z.array(dataGapSchema),
+    metrics: z.array(metricSchema).min(1),
   }),
 });
 

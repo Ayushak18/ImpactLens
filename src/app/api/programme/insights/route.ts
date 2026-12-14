@@ -1,4 +1,4 @@
-import { citedEvidence } from "@/features/ai/server/validate-evidence";
+import { citedEvidence } from "@/features/ai/validate-evidence";
 import type { InsightsResponse } from "@/features/ai/schemas/insights-api";
 import { prepareAIInput } from "@/features/ai/server/analysis-input";
 import { generateProgrammeInsights } from "@/features/ai/server/generate-programme-insights";

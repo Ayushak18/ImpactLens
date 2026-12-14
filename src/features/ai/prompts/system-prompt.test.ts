@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { aiResponseSchema } from "../schemas/ai-response.schema";
 import { prepareAIInput } from "../server/analysis-input";
-import { hasValidEvidence } from "../server/validate-evidence";
+import { hasValidEvidence } from "../validate-evidence";
 import { createGroqClient } from "../server/groq-client";
 import { systemPrompt } from "./system-prompt";
 

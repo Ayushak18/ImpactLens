@@ -6,7 +6,7 @@ import { aiResponseSchema, type AIAnalysisResult } from "../schemas/ai-response.
 import { aiInputSchema, type AIInput, type PreparedAnalysis } from "./analysis-input";
 import { createGroqClient } from "./groq-client";
 import { recordRateLimit, reserveRequest } from "./groq-rate-limit";
-import { hasValidEvidence } from "./validate-evidence";
+import { hasValidEvidence } from "../validate-evidence";
 
 export type InsightResult =
   | { success: true; result: AIAnalysisResult }

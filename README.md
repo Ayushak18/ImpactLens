@@ -1,6 +1,6 @@
 # ImpactLens
 
-ImpactLens is a programme intelligence application for NGOs. The Next.js app includes CSV validation, a numerical dashboard and an optional AI insights API. The dashboard does not yet request AI insights.
+ImpactLens is a programme intelligence application for NGOs. The Next.js app includes CSV validation, a numerical dashboard and an optional AI insights API. The dashboard loads numerical results first, then requests AI insights.
 
 ## Local development
 
@@ -71,7 +71,8 @@ original file row numbers.
 ## Generate programme insights
 
 Send the same JSON as the analysis example to `POST /api/programme/insights`.
-The optional `fieldObservations` string accepts up to 2,000 characters.
+Generate analysis automatically calls this endpoint after numerical analysis
+succeeds. The optional `fieldObservations` string accepts up to 2,000 characters.
 Separate notes with blank lines. Use fictional data only. This endpoint sends
 programme details, calculated facts and field observations to Groq and can
 consume paid quota. The server ignores submitted summaries and recalculates

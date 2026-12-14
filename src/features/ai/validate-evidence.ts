@@ -1,5 +1,5 @@
 import type { Evidence } from "@/features/analytics/types/analytics.types";
-import type { AIAnalysisResult } from "../schemas/ai-response.schema";
+import type { AIAnalysisResult } from "./schemas/ai-response.schema";
 
 // Zod checks required references, uniqueness and links within the response.
 // Here we resolve references against the original sources for this request.

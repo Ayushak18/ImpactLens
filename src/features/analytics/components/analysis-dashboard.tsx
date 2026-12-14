@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { AISection } from "@/features/ai/components/ai-section";
+import { AISection, type AISectionState } from "@/features/ai/components/ai-section";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
@@ -15,6 +15,7 @@ export type DashboardData = {
   programme: Programme;
   summary: DashboardSummary;
   sample: boolean;
+  ai: AISectionState;
   warnings: ValidationWarning[];
 };
 
@@ -117,7 +118,7 @@ export function AnalysisDashboard({ data, onEdit }: { data: DashboardData; onEdi
           </section>
         </div>
         <DataLimitations gaps={dataGaps} metrics={metrics} warnings={warnings} />
-        <AISection state={{ status: "unavailable" }} />
+        <AISection state={data.ai} />
       </main>
     </>
   );
