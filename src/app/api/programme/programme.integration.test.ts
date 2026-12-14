@@ -125,11 +125,54 @@ describe("CSV upload through programme analysis", () => {
     expect(lookup.get("metric_expenditure")?.data).toMatchObject({ current: 95000, change: 18.75 });
   });
 
+  it("keeps zero spending in the total but withholds relative change from zero", async () => {
+    const summary = await analyzeCsv([header, withValue(sep, "expenditure", 0), oct, nov].join("\n"));
+    expect(summary.totalExpenditure).toBe(180000);
+    expect(summary.metrics.find(m => m.id === "metric_expenditure")).toMatchObject({
+      initial: 0, current: 95000, change: null, trend: "increasing",
+    });
+    expect(summary.dataGaps.map(gap => gap.id)).toContain("gap_change_metric_expenditure");
+  });
+
+  it("preserves endpoint change but withholds the total and trend for a missing expense", async () => {
+    const summary = await analyzeCsv([header, sep, withValue(oct, "expenditure", null), nov].join("\n"));
+    expect(summary.totalExpenditure).toBeNull();
+    expect(summary.metrics.find(m => m.id === "metric_expenditure")).toMatchObject({
+      change: 18.75, trend: "insufficient_data",
+      history: [{ value: 80000 }, { month: "2026-10", value: null }, { value: 95000 }],
+    });
+    expect(summary.dataGaps.map(gap => gap.id)).toEqual(expect.arrayContaining([
+      "gap_missing_expenditure", "gap_total_expenditure",
+    ]));
+  });
+
+  it("classifies a reversal after sorting even when the endpoints match", async () => {
+    const summary = await analyzeCsv([header, withValue(nov, "attendance", 82), sep, oct].join("\n"));
+    expect(summary.metrics.find(m => m.id === "metric_attendance")).toMatchObject({
+      change: 0, trend: "fluctuating",
+      history: [
+        { month: "2026-09", value: 82 },
+        { month: "2026-10", value: 78 },
+        { month: "2026-11", value: 82 },
+      ],
+    });
+  });
+
+  it("withholds a ratio when the numerator is missing while retaining unrelated results", async () => {
+    const summary = await analyzeCsv([header, sep, oct, withValue(nov, "assessed", null)].join("\n"));
+    expect(summary.metrics.find(m => m.id === "metric_assessment_coverage")).toMatchObject({
+      initial: 90, current: null, change: null, trend: "insufficient_data",
+    });
+    expect(summary.dataGaps.map(gap => gap.id)).toContain("gap_calculation_metric_assessment_coverage");
+    expect(summary.metrics.find(m => m.id === "metric_teacher_ratio")?.current).toBe(26);
+  });
+
   it("keeps blanks distinct from zero and flags gaps after sorting", async () => {
     const summary = await analyzeCsv([
       header, nov.replace(",72,", ",,"), sep.replace(",82,", ",0,"),
     ].join("\n"));
     expect(summary.totalExpenditure).toBeNull();
+    expect(summary.dataGaps.map(gap => gap.id)).toContain("gap_period_2026-09_2026-11");
     expect(summary.warnings.map((w) => w.code)).toEqual(["MISSING_ATTENDANCE", "MISSING_REPORTING_PERIOD"]);
     expect(summary.metrics.find((m) => m.id === "metric_attendance")).toMatchObject({
       history: [{ month: "2026-09", value: 0 }, { month: "2026-11", value: null }],
@@ -141,7 +184,7 @@ describe("CSV upload through programme analysis", () => {
     const summary = await analyzeCsv([header, sep.replace(",10,", ",0,")].join("\n"));
     expect(summary.warnings.map((w) => w.code)).toEqual(["ZERO_TEACHERS", "INSUFFICIENT_HISTORY"]);
     expect(summary.totalExpenditure).toBe(80000);
-    expect(summary.metrics.every((m) => m.change === null)).toBe(true);
+    expect(summary.metrics.every((m) => m.change === null && m.trend === "insufficient_data")).toBe(true);
     expect(summary.metrics.find((m) => m.id === "metric_teacher_ratio")?.current).toBeNull();
   });
 });
