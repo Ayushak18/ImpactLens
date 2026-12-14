@@ -1,3 +1,4 @@
+import { hasSupportedNumericalClaims } from "./validate-numerical-claims";
 import "server-only";
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from "groq-sdk";
 import { z } from "zod";
@@ -39,7 +40,7 @@ function buildRequest(input: AIInput, model: string) {
   };
 }
 
-function parseResponse(content: string, evidence: PreparedAnalysis["evidence"]): InsightResult {
+function parseResponse(content: string, input: AIInput, evidence: PreparedAnalysis["evidence"]): InsightResult {
   let value: unknown;
   try {
     value = JSON.parse(content);
@@ -48,7 +49,9 @@ function parseResponse(content: string, evidence: PreparedAnalysis["evidence"]):
   }
   const parsed = aiResponseSchema.safeParse(value);
   if (!parsed.success) return { success: false, code: "INVALID_RESPONSE" };
-  if (!hasValidEvidence(parsed.data, evidence)) return { success: false, code: "INVALID_EVIDENCE" };
+  if (!hasValidEvidence(parsed.data, evidence) || !hasSupportedNumericalClaims(parsed.data, input)) {
+    return { success: false, code: "INVALID_EVIDENCE" };
+  }
   return { success: true, result: parsed.data };
 }
 
@@ -73,7 +76,7 @@ export async function generateProgrammeInsights(
       if (choice?.finish_reason !== "stop" || !choice.message?.content) {
         return { success: false, code: "INVALID_RESPONSE" };
       }
-      return parseResponse(choice.message.content, evidence);
+      return parseResponse(choice.message.content, validated.data, evidence);
     } catch (error) {
       if (error instanceof APIError && error.status === 429) {
         const retryAfterSeconds = recordRateLimit(model, error.headers?.get("retry-after") ?? null);

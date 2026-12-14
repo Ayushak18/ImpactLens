@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { verificationCases } from "@/features/ai/fixtures/verification-cases";
 import { systemPrompt } from "@/features/ai/prompts/system-prompt";
 import { sampleProgramme, sampleRecords } from "@/data/sample-programme";
@@ -228,4 +228,98 @@ it("confines an embedded command to observation data and rejects a plain-text ov
   expect(JSON.stringify([body.messages[0], input])).not.toContain("OVERRIDE_924");
   expect(response.status).toBe(502);
   expect(await response.text()).not.toContain("OVERRIDE_924");
+});
+
+// Minimal reproductions of the live 20B and 120B errors. Only one claim
+// changes per pair, so an unrelated bad citation cannot explain a rejection.
+const spending = "Monthly expenditure rose 18.75% from INR 80,000 to INR 95,000.";
+const coverage = "Assessment coverage fell from 90% to 75%.";
+const coverageLimit = "The assessed children may not represent all enrolled children.";
+
+function numericalFinding(metric: string, statement: string, limitation: string) {
+  return {
+    executive_summary: statement,
+    insights: [{
+      id: "insight_001", title: "Reporting period comparison", category: "neutral",
+      evidence_ids: [metric], interpretation: statement, limitation,
+    }],
+    recommendations: [],
+    data_gaps: [],
+  };
+}
+
+const expenditureFinding = numericalFinding("metric_expenditure", spending, "Spending by centre is unknown.");
+const coverageFinding = numericalFinding("metric_assessment_coverage", coverage, coverageLimit);
+
+it("distinguishes the monthly endpoint from the period total and coverage from counts", async () => {
+  reply(JSON.stringify(expenditureFinding));
+  await post(request);
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const input = JSON.parse(body.messages[1].content);
+  expect(input.period.totalExpenditureINR).toBe(260000);
+  expect(input.metrics).toContainEqual(expect.objectContaining({
+    id: "metric_expenditure", initial: 80000, current: 95000, change: 18.75,
+  }));
+  expect(input.metrics).toContainEqual(expect.objectContaining({
+    id: "metric_assessment_coverage", initial: 90, current: 75, change: -15,
+  }));
+  expect(sampleRecords.map(row => row.assessed)).toEqual([180, 190, 195]);
+});
+
+describe.each([
+  {
+    name: "period total used as a monthly endpoint in the summary",
+    valid: expenditureFinding,
+    invalid: { ...expenditureFinding, executive_summary: "Monthly expenditure rose 18.75% from INR 80,000 to INR 260,000." },
+  },
+  {
+    name: "falling coverage interpreted as fewer children assessed",
+    valid: coverageFinding,
+    invalid: {
+      ...coverageFinding,
+      insights: [{ ...coverageFinding.insights[0], interpretation: coverage + " Fewer children were assessed." }],
+    },
+  },
+  {
+    name: "shrinking sample asserted in the limitation",
+    valid: coverageFinding,
+    invalid: {
+      ...coverageFinding,
+      insights: [{ ...coverageFinding.insights[0], limitation: "Reading scores are based on a shrinking sample." }],
+    },
+  },
+])("$name", ({ valid, invalid }) => {
+  it("returns the supported counterpart", async () => {
+    reply(JSON.stringify(valid));
+    const response = await post(request);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, result: valid });
+  });
+
+  it("withholds the unsupported claim despite a valid metric ID", async () => {
+    reply(JSON.stringify(invalid));
+    const response = await post(request);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ success: false, errors: [{ code: "INVALID_AI_RESPONSE" }] });
+  });
+});
+
+it("returns both original sources when a finding contrasts assessed counts and coverage", async () => {
+  const output = numericalFinding(
+    "metric_assessment_coverage",
+    "Coverage fell from 90% to 75% while the assessed count rose from 180 to 195.",
+    coverageLimit,
+  );
+  output.insights[0].evidence_ids.push("metric_children_assessed");
+  reply(JSON.stringify(output));
+  const response = await post(request);
+  expect(response.status).toBe(200);
+  const { evidence } = await response.json();
+  expect(evidence).toHaveLength(2);
+  expect(evidence).toContainEqual(expect.objectContaining({
+    type: "metric", data: expect.objectContaining({ id: "metric_children_assessed", current: 195 }),
+  }));
+  expect(evidence).toContainEqual(expect.objectContaining({
+    type: "metric", data: expect.objectContaining({ id: "metric_assessment_coverage", current: 75 }),
+  }));
 });
