@@ -6,13 +6,13 @@ import { systemPrompt } from "../prompts/system-prompt";
 import { aiResponseSchema, type AIAnalysisResult } from "../schemas/ai-response.schema";
 import { aiInputSchema, type AIInput, type PreparedAnalysis } from "./analysis-input";
 import { createGroqClient } from "./groq-client";
-import { recordRateLimit, reserveRequest } from "./groq-rate-limit";
+import { quotaScope, recordRateLimit, reserveRequest } from "./groq-rate-limit";
 import { hasValidEvidence } from "../validate-evidence";
 
 export type InsightResult =
   | { success: true; result: AIAnalysisResult }
   | { success: false; code: "RATE_LIMITED"; retryAfterSeconds: number }
-  | { success: false; code: "INVALID_INPUT" | "NOT_CONFIGURED" | "TIMEOUT" |
+  | { success: false; code: "INVALID_INPUT" | "INVALID_KEY" | "TIMEOUT" |
       "PROVIDER_UNAVAILABLE" | "INVALID_JSON" | "INVALID_RESPONSE" | "INVALID_EVIDENCE" };
 
 // Groq receives the strict object shape. Zod enforces the remaining constraints locally.
@@ -58,16 +58,18 @@ function parseResponse(content: string, input: AIInput, evidence: PreparedAnalys
 // Keep the original lookup paired with the input. Only input goes to Groq.
 export async function generateProgrammeInsights(
   { input, evidence }: PreparedAnalysis,
+  apiKey: string,
 ): Promise<InsightResult> {
   const validated = aiInputSchema.safeParse(input);
   if (!validated.success) return { success: false, code: "INVALID_INPUT" };
-  const provider = createGroqClient();
-  if (!provider) return { success: false, code: "NOT_CONFIGURED" };
+  const provider = createGroqClient(apiKey);
+  if (!provider) return { success: false, code: "INVALID_KEY" };
   const { model, client } = provider;
+  const scope = quotaScope(model, apiKey);
   const request = buildRequest(validated.data, model);
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const wait = reserveRequest(model);
+    const wait = reserveRequest(scope);
     if (wait) return { success: false, code: "RATE_LIMITED", retryAfterSeconds: wait };
     try {
       // Disable implicit SDK retries so each attempt consumes a local slot.
@@ -78,8 +80,11 @@ export async function generateProgrammeInsights(
       }
       return parseResponse(choice.message.content, validated.data, evidence);
     } catch (error) {
+      if (error instanceof APIError && (error.status === 401 || error.status === 403)) {
+        return { success: false, code: "INVALID_KEY" };
+      }
       if (error instanceof APIError && error.status === 429) {
-        const retryAfterSeconds = recordRateLimit(model, error.headers?.get("retry-after") ?? null);
+        const retryAfterSeconds = recordRateLimit(scope, error.headers?.get("retry-after") ?? null);
         return { success: false, code: "RATE_LIMITED", retryAfterSeconds };
       }
       if (error instanceof APIConnectionTimeoutError || (error instanceof APIError && error.status === 408)) {

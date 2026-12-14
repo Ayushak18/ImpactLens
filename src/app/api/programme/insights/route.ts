@@ -1,3 +1,4 @@
+import { isGroqKey } from "@/features/ai/groq-key";
 import { citedEvidence } from "@/features/ai/validate-evidence";
 import type { InsightsResponse } from "@/features/ai/schemas/insights-api";
 import { prepareAIInput } from "@/features/ai/server/analysis-input";
@@ -25,6 +26,12 @@ export async function POST(request: Request) {
     return failure(415, "UNSUPPORTED_MEDIA_TYPE", "Send programme data as application/json.");
   }
 
+  const authorization = request.headers.get("authorization");
+  const apiKey = authorization?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!apiKey || !isGroqKey(apiKey)) {
+    return failure(401, "INVALID_KEY", "Provide a valid Groq API key for AI insights.");
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -36,14 +43,15 @@ export async function POST(request: Request) {
     const prepared = prepareAIInput(body);
     if (!prepared.success) return respond(prepared, 422);
 
-    const analysis = await generateProgrammeInsights(prepared);
+    const analysis = await generateProgrammeInsights(prepared, apiKey);
     if (!analysis.success) {
       switch (analysis.code) {
         case "RATE_LIMITED":
           return failure(429, analysis.code, "Please wait before requesting insights again.", analysis.retryAfterSeconds);
         case "TIMEOUT":
           return failure(504, analysis.code, "The insights request timed out.");
-        case "NOT_CONFIGURED":
+        case "INVALID_KEY":
+          return failure(401, analysis.code, "Check your Groq API key and model access.");
         case "PROVIDER_UNAVAILABLE":
           return failure(503, analysis.code, "AI insights are currently unavailable.");
         case "INVALID_INPUT":

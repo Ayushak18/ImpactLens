@@ -24,7 +24,6 @@ const result = {
 
 const transport = vi.fn<typeof fetch>();
 beforeEach(context => {
-  vi.stubEnv("GROQ_API_KEY", "test-only");
   vi.stubEnv("GROQ_MODEL", context.task.id);
   vi.stubGlobal("fetch", transport);
 });
@@ -35,10 +34,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function post(body: unknown, type = "application/json; charset=utf-8") {
+function post(body: unknown, type = "application/json; charset=utf-8", key = "gsk_test") {
   return POST(new Request("http://localhost/api/programme/insights", {
     method: "POST",
-    headers: { "Content-Type": type },
+    headers: { "Content-Type": type, Authorization: "Bearer " + key },
     body: typeof body === "string" ? body : JSON.stringify(body),
   }));
 }
@@ -121,16 +120,41 @@ it("forwards the provider cooldown and blocks another request locally", async ()
   expect(transport).toHaveBeenCalledTimes(1);
 });
 
-it("returns 503 without a configured key", async () => {
-  vi.stubEnv("GROQ_API_KEY", "");
-  expect((await post(request)).status).toBe(503);
-  expect(transport).not.toHaveBeenCalled();
+it.each(["", "Bearer invalid", "Bearer gsk_bad key", "Bearer gsk_" + "x".repeat(253)])(
+  "requires a valid request credential even with a legacy environment key %#", async authorization => {
+    vi.stubEnv("GROQ_API_KEY", "gsk_unused");
+    const response = await POST(new Request("http://localhost/api/programme/insights", {
+      method: "POST", headers: { "Content-Type": "application/json", authorization },
+      body: JSON.stringify({ ...request, apiKey: "gsk_body" }),
+    }));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(transport).not.toHaveBeenCalled();
+  },
+);
+
+it("isolates provider credentials, payloads and cooldowns across visitors", async () => {
+  transport.mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "30" } }));
+  const submit = (key: string) => post(request, "application/json", key);
+  expect((await submit("gsk_first")).status).toBe(429);
+  reply(JSON.stringify({ ...result, insights: [], recommendations: [], data_gaps: [] }));
+  const response = await submit("gsk_second");
+  expect(response.status).toBe(200);
+  expect(await response.text()).not.toContain("gsk_");
+  expect((await submit("gsk_first")).status).toBe(429);
+  expect(transport).toHaveBeenCalledTimes(2);
+  for (const [index, key] of ["gsk_first", "gsk_second"].entries()) {
+    const [url, init] = transport.mock.calls[index];
+    expect(String(url)).not.toContain("gsk_");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer " + key);
+    expect(String(init?.body)).not.toContain("gsk_");
+  }
 });
 
-it.each([401, 408])("does not expose provider errors for %s", async status => {
+it.each([401, 403, 408])("does not expose provider errors for %s", async status => {
   transport.mockResolvedValueOnce(new Response("private details", { status }));
   const response = await post(request);
-  expect(response.status).toBe(status === 408 ? 504 : 503);
+  expect(response.status).toBe(status === 408 ? 504 : 401);
   expect(await response.text()).not.toContain("private details");
 });
 

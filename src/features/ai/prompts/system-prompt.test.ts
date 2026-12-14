@@ -58,7 +58,7 @@ it.runIf(process.env.RUN_GROQ_PROMPT === "1").each(cases)(
   "evaluates the prompt with $name",
   async ({ name, records = sampleRecords, fieldObservations }) => {
     const prepared = prepareAIInput({ programme: sampleProgramme, records, fieldObservations });
-    const provider = createGroqClient();
+    const provider = createGroqClient(process.env.GROQ_TEST_KEY ?? "");
     if (!prepared.success || !provider) throw new Error("Check fixture and local Groq configuration.");
     // Pace the four fixtures to avoid exhausting the model’s per-minute quota.
     const delay = lastRequest + 50_000 - Date.now();

@@ -1,3 +1,4 @@
+import { isGroqKey } from "./groq-key";
 import { hasValidEvidence } from "./validate-evidence";
 import { z } from "zod";
 import { evidenceSchema } from "@/features/analytics/schemas/evidence.schema";
@@ -17,15 +18,15 @@ export class InsightsError extends Error {
   }
 }
 
+const invalidKey = "Select Edit inputs and check your Groq API key and model access.";
 const invalidResponse = "The generated insights could not be verified.";
 
-export function rateLimitError(retryAt: number) {
+function rateLimitError(retryAt: number) {
   return new InsightsError("The AI request limit was reached.", true, retryAt);
 }
 
 function responseError(response: Response, body: unknown) {
   const details = z.object({
-    errors: z.array(z.object({ code: z.string() })).optional(),
     retryAfterSeconds: z.number().optional(),
   }).safeParse(body).data;
   switch (response.status) {
@@ -42,10 +43,8 @@ function responseError(response: Response, body: unknown) {
       return new InsightsError("The AI request timed out.");
     case 502:
       return new InsightsError(invalidResponse);
-    case 503:
-      if (details?.errors?.[0]?.code === "NOT_CONFIGURED") {
-        return new InsightsError("AI insights have not been configured on this server.", false);
-      }
+    case 401:
+      return new InsightsError(invalidKey, false);
   }
   return new InsightsError("The AI service is temporarily unavailable.");
 }
@@ -53,10 +52,14 @@ function responseError(response: Response, body: unknown) {
 export async function requestInsights(
   { programme, records, fieldObservations }: InsightsRequest,
   signal: AbortSignal,
+  apiKey: string,
 ): Promise<AISectionState> {
+  if (!isGroqKey(apiKey)) throw new InsightsError(invalidKey, false);
   const response = await fetch("/api/programme/insights", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    redirect: "error",
+    cache: "no-store",
     body: JSON.stringify({ programme, records, fieldObservations }),
     signal,
   });

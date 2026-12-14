@@ -9,27 +9,25 @@ afterEach(() => {
 });
 
 it.each([undefined, "", "   "])("keeps AI optional without credentials (%s)", key => {
-  vi.stubEnv("GROQ_API_KEY", key);
-  expect(createGroqClient()).toBeNull();
+  vi.stubEnv("GROQ_API_KEY", "gsk_unused");
+  expect(createGroqClient(key ?? "")).toBeNull();
 });
 
 it("uses the default model and bounds SDK retries and timeouts", () => {
-  vi.stubEnv("GROQ_API_KEY", "test-only");
   vi.stubEnv("GROQ_MODEL", " ");
-  const provider = createGroqClient();
-  expect(provider?.model).toBe("openai/gpt-oss-20b");
+  const provider = createGroqClient("gsk_test");
+  expect(provider?.model).toBe("openai/gpt-oss-120b");
   expect(provider?.client.timeout).toBe(15_000);
   expect(provider?.client.maxRetries).toBe(1);
 });
 
 it("sends the configured model through the SDK with a mocked transport", async () => {
-  vi.stubEnv("GROQ_API_KEY", "test-only");
   vi.stubEnv("GROQ_MODEL", " test-model ");
   const fetch = vi.fn<typeof globalThis.fetch>(async () =>
     Response.json({ choices: [{ message: { role: "assistant", content: "ok" } }] }),
   );
   vi.stubGlobal("fetch", fetch);
-  const provider = createGroqClient();
+  const provider = createGroqClient("gsk_test");
   if (!provider) throw new Error("Missing test client");
   const result = await provider.client.chat.completions.create({
     model: provider.model,
@@ -42,8 +40,8 @@ it("sends the configured model through the SDK with a mocked transport", async (
 
 // Only an explicit local smoke check can make a billable provider request.
 it.runIf(process.env.RUN_GROQ_SMOKE === "1")("accepts a strict JSON response from Groq", async () => {
-  const provider = createGroqClient();
-  if (!provider) throw new Error("Set GROQ_API_KEY in .env.local first.");
+  const provider = createGroqClient(process.env.GROQ_TEST_KEY ?? "");
+  if (!provider) throw new Error("Supply GROQ_TEST_KEY for this test run.");
   const result = await provider.client.chat.completions.create({
     model: provider.model,
     messages: [{ role: "user", content: "Set ok to true." }],

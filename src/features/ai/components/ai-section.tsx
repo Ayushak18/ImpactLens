@@ -8,6 +8,7 @@ import type { AIAnalysisResult } from "../schemas/ai-response.schema";
 // The ready state is for validated results only. Raw model output stays outside the UI.
 export type AISectionState =
   | { status: "loading" }
+  | { status: "skipped" }
   | { status: "unavailable"; message?: string; retryAt?: number; retryable?: boolean }
   | {
       status: "ready";
@@ -162,9 +163,9 @@ export function AISection({ state, onRetry }: { state: AISectionState; onRetry?:
       </h2>
       {state.status === "ready" ? <Findings {...state} /> : (
         <p role="status" className="text-sm text-muted-foreground">
-          {state.status === "loading"
-            ? "Preparing insights and recommendations. You can continue exploring the dashboard."
-            : <>{state.message} The numerical dashboard is available without AI insights or recommendations.</>}
+          {state.status === "skipped" && "No key supplied. Select Edit inputs to add your Groq API key and generate AI insights."}
+          {state.status === "loading" && "Preparing insights and recommendations. You can continue exploring the dashboard."}
+          {state.status === "unavailable" && <>{state.message} The numerical dashboard is available without AI insights or recommendations.</>}
         </p>
       )}
       {state.status === "unavailable" && state.retryable && onRetry && (

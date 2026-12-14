@@ -1,18 +1,18 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Play } from "lucide-react";
+import { ArrowUpRight, Eye, EyeOff, Play } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { sampleObservations, sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { MAX_OBSERVATION_CHARACTERS as noteLimit } from "../schemas/field-observation.schema";
-import { programmeSchema, type Programme } from "../schemas/programme.schema";
+import { programmeFieldLimits, programmeSchema, type Programme } from "../schemas/programme.schema";
 import type { ValidationWarning } from "@/features/data-processing/types/validation.types";
 import type { ProgrammeRecord } from "../schemas/programme-record.schema";
 import { initialSetup, setupReducer } from "../setup-state";
 import { validateUpload } from "../validate-upload";
 import { AnalysisError, requestAnalysis } from "@/features/analytics/request-analysis";
-import { InsightsError, rateLimitError, requestInsights } from "@/features/ai/request-insights";
+import { InsightsError, requestInsights } from "@/features/ai/request-insights";
 import { AnalysisDashboard } from "@/features/analytics/components/analysis-dashboard";
 import { CsvUpload, type UploadState } from "./csv-upload";
 
@@ -43,13 +43,12 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
   const analysis = useRef<AbortController | null>(null);
   useEffect(() => () => analysis.current?.abort(), []);
 
-  const submitted = useRef<AnalysisInput | null>(null);
+  const submitted = useRef<{ input: AnalysisInput; apiKey: string } | null>(null);
   const cooldown = useRef(0);
 
-  async function loadInsights(input: AnalysisInput, controller: AbortController) {
+  async function loadInsights(input: AnalysisInput, apiKey: string, controller: AbortController) {
     try {
-      if (cooldown.current > Date.now()) throw rateLimitError(cooldown.current);
-      const ai = await requestInsights(input, controller.signal);
+      const ai = await requestInsights(input, controller.signal, apiKey);
       if (!controller.signal.aborted) dispatch({ type: "insights", ai });
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -57,7 +56,7 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
         ? cause
         : new InsightsError("Could not reach the AI service. Check your connection.");
       cooldown.current = retryAt ?? 0;
-      submitted.current = retryable ? input : null;
+      submitted.current = retryable ? { input, apiKey } : null;
       dispatch({ type: "insights", ai: { status: "unavailable", message, retryAt, retryable } });
     } finally {
       if (analysis.current === controller) analysis.current = null;
@@ -66,15 +65,15 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
 
   function retryInsights() {
     if (!submitted.current || analysis.current || cooldown.current > Date.now()) return;
-    const input = submitted.current;
+    const { input, apiKey } = submitted.current;
     submitted.current = null;
     const controller = new AbortController();
     analysis.current = controller;
     dispatch({ type: "insights", ai: { status: "loading" } });
-    void loadInsights(input, controller);
+    void loadInsights(input, apiKey, controller);
   }
 
-  async function generate(input: AnalysisInput) {
+  async function generate(input: AnalysisInput, apiKey: string) {
     // Block a second submit even before React renders the disabled button.
     if (state.status !== "editing" || analysis.current) return;
     const controller = new AbortController();
@@ -86,7 +85,8 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
       if (controller.signal.aborted) return;
       dispatch({ type: "completed", data: { programme, summary, warnings } });
 
-      await loadInsights(input, controller);
+      if (apiKey) await loadInsights(input, apiKey, controller);
+      else dispatch({ type: "insights", ai: { status: "skipped" } });
     } catch (cause) {
       if (!controller.signal.aborted) {
         dispatch({
@@ -112,6 +112,7 @@ export function ProgrammeSetup({ children, landscape }: { children: ReactNode; l
     <>
       {dashboard && <AnalysisDashboard data={dashboard} onRetry={retryInsights} onEdit={() => {
         submitted.current = null;
+        cooldown.current = 0;
         analysis.current?.abort();
         analysis.current = null;
         returningToForm.current = true;
@@ -158,7 +159,7 @@ type FormProps = {
   pending: boolean;
   error?: string;
   clearError: () => void;
-  onGenerate: (input: AnalysisInput) => void;
+  onGenerate: (input: AnalysisInput, apiKey: string) => void;
 };
 
 function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerate }: FormProps) {
@@ -168,6 +169,8 @@ function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerat
   const [notes, setNotes] = useState(sample
     ? sampleObservations.map(note => `${note.date} — ${note.text}`).join("\n\n")
     : "");
+  const keyInput = useRef<HTMLInputElement>(null);
+  const [showKey, setShowKey] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<keyof Programme, boolean>>>({});
   const [upload, setUpload] = useState<UploadState | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -199,7 +202,10 @@ function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerat
     <form onSubmit={event => {
       event.preventDefault();
       if (!ready || !records || inactive) return;
-      onGenerate({ programme: validation.data, records, fieldObservations: notes, warnings: upload?.result?.warnings ?? [] });
+      const apiKey = keyInput.current?.value.trim() ?? "";
+      if (keyInput.current) keyInput.current.value = "";
+      setShowKey(false);
+      onGenerate({ programme: validation.data, records, fieldObservations: notes, warnings: upload?.result?.warnings ?? [] }, apiKey);
     }}>
       <fieldset disabled={pending || inactive} className="min-w-0 space-y-5">
         {sample && <p className="rounded-lg bg-teal-50 p-3 text-sm text-primary">Sample data · Your draft is preserved. Sample edits reset when you return.</p>}
@@ -210,14 +216,21 @@ function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerat
             const id = `${sample ? "sample" : "draft"}-${field}`;
             return (
               <div key={field} className={field === "objective" || field === "beneficiaries" ? "sm:col-span-2" : ""}>
-                <label htmlFor={id} className="mb-1 block text-xs font-semibold tracking-widest uppercase">{labels[field]}</label>
+                <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+                  <label htmlFor={id} className="font-semibold tracking-widest uppercase">{labels[field]}</label>
+                  <span id={id + "-count"} className="text-muted-foreground tabular-nums">
+                    {programme[field].length} / {programmeFieldLimits[field]}
+                    <span className="sr-only"> characters</span>
+                  </span>
+                </div>
                 <input
                   id={id}
+                  maxLength={programmeFieldLimits[field]}
                   className={inputStyle}
                   required
                   value={programme[field]}
                   aria-invalid={!!invalid}
-                  aria-describedby={invalid ? id + "-error" : undefined}
+                  aria-describedby={invalid ? id + "-error " + id + "-count" : id + "-count"}
                   onChange={event => {
                     clearError();
                     setProgramme({ ...programme, [field]: event.target.value });
@@ -247,10 +260,29 @@ function ProgrammeForm({ sample, inactive, pending, error, clearError, onGenerat
             <span>{notes.length} / {noteLimit}</span>
           </span>
         </label>
-        <p className="text-sm text-muted-foreground">
-          For AI insights, programme details, calculated results and field observations go to Groq.
-          Use fictional data only.
-        </p>
+        {!inactive && (
+          <section className="space-y-2 border-t border-border pt-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <label htmlFor="groq-key" className="font-semibold">Groq API key <span className="text-sm font-normal text-muted-foreground">Optional</span></label>
+              <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer"
+                className="text-sm font-medium text-primary underline">Get a key from Groq ↗</a>
+            </div>
+            <div className="relative">
+              <input id="groq-key" ref={keyInput} type={showKey ? "text" : "password"}
+                className={inputStyle + " pr-12"} placeholder="gsk_…" autoComplete="off"
+                autoCapitalize="none" spellCheck={false} aria-describedby="groq-help" />
+              <button type="button" className="absolute inset-y-0 right-0 px-3 text-primary"
+                aria-label={showKey ? "Hide API key" : "Show API key"} onClick={() => setShowKey(!showKey)}>
+                {showKey ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+              </button>
+            </div>
+            <p id="groq-help" className="text-sm text-muted-foreground">
+              Leave blank for the numerical dashboard. For AI insights, ImpactLens uses your key on
+              its server to send programme details, calculated results and notes to Groq. This uses
+              your quota. The key stays in memory only for this analysis and retries. Use fictional data only.
+            </p>
+          </section>
+        )}
         <Button type="submit" disabled={!ready || pending} className="w-full text-base">
           {pending ? "Generating analysis…" : "Generate analysis"}
           <ArrowUpRight aria-hidden />

@@ -16,7 +16,6 @@ const provider = vi.fn<() => Response>();
 const [, noNotes, incomplete] = verificationCases;
 
 beforeEach(context => {
-  vi.stubEnv("GROQ_API_KEY", "test-only");
   vi.stubEnv("GROQ_MODEL", context.task.id);
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
     if (url === "/api/programme/insights") {
@@ -53,7 +52,7 @@ it.each([
     recommendations: [], data_gaps: [],
   });
   provider.mockImplementation(() => Response.json({ choices: [{ finish_reason: "stop", message: { content } }] }));
-  const state = await requestInsights(fixture.request, new AbortController().signal);
+  const state = await requestInsights(fixture.request, new AbortController().signal, "gsk_test");
   if (state.status !== "ready") throw new Error("Expected validated insights");
   expect([...state.evidence.keys()]).toEqual(sources);
   const html = renderToStaticMarkup(createElement(AISection, { state }));
@@ -74,7 +73,7 @@ it.each([
     type: "completed", data: { programme: sampleProgramme, summary, warnings: [] },
   });
   provider.mockImplementation(() => new Response("private details", { status, headers: { "Retry-After": "30" } }));
-  const error = await requestInsights(noNotes.request, new AbortController().signal).catch((cause: unknown) => cause);
+  const error = await requestInsights(noNotes.request, new AbortController().signal, "gsk_test").catch((cause: unknown) => cause);
   if (!(error instanceof InsightsError)) throw new Error("Expected a safe AI failure");
   expect(provider).toHaveBeenCalledTimes(attempts);
   const state = setupReducer(dashboard, {
