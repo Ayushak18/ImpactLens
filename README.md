@@ -1,188 +1,137 @@
 # ImpactLens
 
-ImpactLens is a programme intelligence application for NGOs. The Next.js app includes CSV validation, a numerical dashboard and an optional AI insights API. The dashboard loads numerical results first, then requests AI insights.
+ImpactLens helps NGO teams review monthly education programme data. Upload a CSV to see what changed in attendance, reading scores, staffing and spending. Add field observations if you want optional AI suggestions about what to investigate next.
 
-## Local development
+**[Try the live app](https://impact-lens-silk.vercel.app)** · [Download the sample CSV](https://impact-lens-silk.vercel.app/templates/programme-template.csv) · [Run locally](#run-locally)
 
-Tested with Node.js 22.17.1 and pnpm 12.29.0.
+## Try the dashboard without an API key
+
+1. Open the [live app](https://impact-lens-silk.vercel.app) and select **Try sample data**.
+2. Leave **Groq API key** blank and select **Generate analysis**.
+3. Under **Monthly performance**, choose **Assessment coverage**. Open **View reported values** to see the monthly figures.
+
+In the fictional Project Udaan example, the team assessed **195 children in November**, up from **180 in September**. Yet coverage fell from **90% to 75%** because enrolment grew faster. The team reached more children, but the reading scores now represent a smaller share of the programme. Open **Data gaps and limitations** to see what conclusions the data supports.
+
+## Use your own fictional CSV
+
+Use fictional data only. Leave out names and other personal details about beneficiaries.
+
+1. Enter the organisation, programme name, objective and beneficiaries.
+2. Replace the rows in the [CSV template](public/templates/programme-template.csv). Keep all nine headers and use one row per month.
+3. Upload the file under **Monthly data**. Fix any errors and upload again. Warnings let you continue with partial results.
+4. Optionally add field observations, then select **Generate analysis**.
+
+| CSV fields | What to enter |
+| --- | --- |
+| `month` | A unique reporting month in `YYYY-MM` format |
+| `enrolled`, `assessed`, `teachers` | Whole numbers of zero or more. Assessed children cannot exceed enrolment. |
+| `sessions_planned`, `sessions_conducted` | Whole numbers of zero or more. Extra sessions trigger a warning. |
+| `attendance`, `reading_score` | A number from 0 to 100. Enter 82% attendance as `82`. |
+| `expenditure` | Monthly spending in INR, such as `80000` |
+
+**Leave unknown numbers blank.** Enter `0` only for a measured zero. A missing month or expense makes the period spending total unavailable. A trend requires at least three consecutive months with complete values for that metric.
+
+The upload limit is 1 MiB and 1,000 monthly records. Organisation and programme names allow 150 characters each. The objective and beneficiaries fields allow 500 each.
+
+## Optional AI insights
+
+The dashboard works without AI. To request insights, enter [your own Groq API key](https://console.groq.com/keys) before generating the analysis. You can add up to 2,000 characters of field observations. Separate notes with a blank line.
+
+- **What gets shared?** The ImpactLens server uses your key to send Groq the programme details, calculated summary and notes. This consumes your Groq quota. Use a deployment you trust.
+- **What happens to the key?** The field clears on submission. The app keeps the key in memory for the request and any available retry. It does not save the key in browser storage or a database.
+- **What if AI fails?** Your dashboard stays available. Use **Retry AI insights** for temporary failures or **Edit inputs** to replace a rejected key.
+
+Expand **Supporting evidence** to check each finding. AI can suggest unsupported explanations, and automated checks can reject valid wording. Review the original records before acting on a recommendation.
+
+## Run locally
+
+Use Node.js 22 and pnpm 12.29.0. One Next.js process serves the interface and the API. No database or environment file is required.
 
 ```sh
+git clone https://github.com/Ayushak18/ImpactLens.git
+cd ImpactLens
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [ImpactLens](http://localhost:3000) or check [GET /api/health](http://localhost:3000/api/health). A healthy server returns HTTP 200 with `{"status":"ok"}`.
+Open [localhost:3000](http://localhost:3000). If you already have a local checkout, run the last two commands from its root.
 
-Choose **Try sample data** and then **Generate analysis** to explore three
-months of fictional data. The dashboard includes monthly charts, review
-alerts and data limitations. For optional AI insights, enter your own [Groq key](https://console.groq.com/keys)
-before generating the analysis. Expand **Supporting evidence** to check the sources behind each finding.
+## Developer reference
 
-## CSV template
+ImpactLens uses Next.js App Router and TypeScript. Papa Parse reads CSVs, Zod validates inputs, and TypeScript calculates the eight dashboard metrics. Recharts displays trends. The optional Groq integration checks the response structure, citations and selected numerical claims before displaying insights.
 
-With the development server running, [download the programme CSV](http://localhost:3000/templates/programme-template.csv). It includes three fictional Project Udaan examples from [the sample dataset](src/data/sample-programme.ts).
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Check that the server responds with `{"status":"ok"}`. |
+| `POST /api/programme/validate` | Upload one CSV as multipart field `file`. Returns sorted records and warnings. |
+| `POST /api/programme/analyze` | Send `programme` and validated `records` as JSON. Returns metrics, alerts and data gaps. |
+| `POST /api/programme/insights` | Send the same JSON with optional `fieldObservations` and an `Authorization: Bearer <visitor-key>` header. Returns insights, recommendations and cited evidence. |
 
-Replace the example rows with fictional data. Keep all nine headers and use one row per month in `YYYY-MM` format. Enter attendance as a number such as `82` for 82% and expenditure in INR. Leave unavailable numerical values blank. Use `0` only for a recorded zero.
+<details>
+<summary>Try the local API</summary>
 
-## Validate a CSV
-
-Run this command from the project root while the development server is running.
+With the development server running, open a second terminal in the project root.
 
 ```sh
-curl -i -F "file=@public/templates/programme-template.csv" http://localhost:3000/api/programme/validate
+curl -F "file=@public/templates/programme-template.csv" http://localhost:3000/api/programme/validate
 ```
 
-Send one CSV in the multipart field `file`. The file limit is 1,048,576 bytes and the record limit is 1,000 months. A successful response includes chronologically sorted records and any warnings. Blocking errors return an empty records array.
-
-## Analyse programme records
-
-Send a JSON object to `POST /api/programme/analyze` with `programme` and the
-`records` array returned by successful CSV validation. Use only fictional data.
-Organisation and programme names accept up to 150 characters each. The
-objective and beneficiaries fields accept up to 500 each.
-For example, run this single-month request from a terminal.
+This single-month example returns current values without a trend.
 
 ```sh
-curl -i http://localhost:3000/api/programme/analyze \
-  -H 'Content-Type: application/json' \
-  --data-binary @- <<'JSON'
+curl http://localhost:3000/api/programme/analyze \
+  -H 'Content-Type: application/json' --data-binary @- <<'JSON'
 {
   "programme": {
     "organisation": "Project Udaan",
     "name": "After-school Reading Programme",
-    "objective": "Improve children's reading abilities",
+    "objective": "Improve reading skills",
     "beneficiaries": "Children enrolled in learning centres"
   },
-  "records": [
-    {
-      "month": "2026-09", "enrolled": 200, "attendance": 82,
-      "sessions_planned": 90, "sessions_conducted": 85,
-      "reading_score": 46, "assessed": 180, "teachers": 10, "expenditure": 80000
-    }
-  ]
+  "records": [{
+    "month": "2026-09", "enrolled": 200, "attendance": 82,
+    "sessions_planned": 90, "sessions_conducted": 85, "reading_score": 46,
+    "assessed": 180, "teachers": 10, "expenditure": 80000
+  }]
 }
 JSON
 ```
 
-The server revalidates 1–1,000 records, sorts them by month and recomputes
-the summary and warnings. HTTP 200 returns `success`, `programme` and `summary`.
-One month supports current values only. Trend detection requires at least
-three consecutive months with complete values for the metric.
+For input errors, inspect the `errors` array. CSV row numbers refer to the original file. JSON error paths use zero-based indexes. The insights endpoint returns HTTP 401 for missing or rejected credentials and HTTP 429 with `Retry-After` for rate limits.
 
-Malformed JSON returns 400, unsupported content types return 415 and invalid
-data returns 422. Failures include `success: false` and an `errors` array.
-Error paths use zero-based JSON indexes. Warning rows use one-based positions
-in the submitted array before sorting. Keep the CSV validation response for
-original file row numbers.
+</details>
 
-## Generate programme insights
+<details>
+<summary>Run tests and build for production</summary>
 
-With the optional key field blank, the app skips AI entirely. With a key,
-the app requests insights after numerical analysis. Each request to
-`POST /api/programme/insights` requires an `Authorization: Bearer <visitor-key>`
-header and the same JSON as the analysis example. Keep the key out of the
-JSON, programme fields, notes and URL. Missing or rejected credentials return
-HTTP 401. Choose **Edit inputs** to enter a replacement key.
-The optional `fieldObservations` string accepts up to 2,000 characters.
-Separate notes with blank lines. Use fictional data only. This endpoint sends
-programme details, calculated facts and field observations to Groq and can
-consume paid quota. The server ignores submitted summaries and recalculates
-facts from the records.
-
-HTTP 200 returns `success: true`, `result` and `evidence`. The result includes
-`executive_summary`, `insights`, `recommendations` and `data_gaps`. Evidence
-is an array of original cited sources with `type` and `data`. Match references
-using `data.id`. Retain the complete numerical analysis separately.
-
-Failures return `success: false` and `errors`. Input errors follow the same
-400, 415 and 422 statuses as analysis. HTTP 429 includes `Retry-After` and
-`retryAfterSeconds`. Invalid provider output or references return 502,
-unavailable AI returns 503, timeouts return 504 and unexpected errors return
-500. Keep numerical results available in all of these cases.
-
-## Environment
-
-ImpactLens has no shared Groq credential. Leave keys out of server configuration.
-The visitor's key passes through the ImpactLens server to authenticate the
-Groq request. Use a trusted HTTPS deployment. The app clears the input on
-submission and retains a key in memory for a retryable failure until retry,
-editing or reload. It does not persist keys in browser storage or a database.
-Keep authorization headers out of proxy logs and analytics.
-
-The optional server variable `GROQ_MODEL` defaults to `openai/gpt-oss-120b`.
-The insights service uses a 15-second timeout per attempt and retries a
-connection failure or server error once. It returns timeouts and rate limits
-without an automatic retry.
-
-Each server process allows up to 30 attempts per key and model in a rolling
-60-second window. A temporary keyed fingerprint separates quota windows.
-A Groq 429 pauses that key and model locally for the provider's Retry-After
-period, or 60 seconds if absent. Groq may enforce additional shared quotas.
-
-## Optional live checks
-
-The regular suite uses mocks. Only for the opt-in commands below, supply
-`GROQ_TEST_KEY` through a temporary test process environment. Do not put it
-in a file or the command line. The running app never reads this variable.
-The smoke check sends one synthetic request and may consume paid quota.
+The default test suite mocks Groq and uses no API quota.
 
 ```sh
-RUN_GROQ_SMOKE=1 node node_modules/vitest/vitest.mjs run src/features/ai/server/groq-client.test.ts
-```
-
-To evaluate the system prompt, run the opt-in command below. It sends four
-fictional scenarios to Groq, spaced apart to reduce rate limiting. The calls
-may use paid quota. Review the summaries and citations alongside test results.
-Valid evidence IDs alone cannot establish that an interpretation is correct.
-
-```sh
-RUN_GROQ_PROMPT=1 node node_modules/vitest/vitest.mjs run src/features/ai/prompts/system-prompt.test.ts --reporter=verbose
-```
-
-The optional service check sends a fictional Project Udaan analysis to Groq
-and checks its structure with Zod and its references against the original
-analysis. An unknown citation rejects the whole result without a retry.
-The original data gaps remain independent of any AI explanations.
-The check uses API quota and can
-retry once during a transient outage. Run it separately from the prompt tests.
-
-```sh
-RUN_GROQ_SERVICE=1 node node_modules/vitest/vitest.mjs run src/features/ai/server/generate-programme-insights.test.ts -t 'checks live structured analysis'
-```
-
-## Verification
-
-Run `pnpm test` for a single Vitest run or `pnpm test:watch` to rerun tests as files change. Press `q` to exit watch mode. These unit tests run without the Next.js server.
-
-Other checks
-
-```sh
+pnpm test
 pnpm lint
 pnpm exec next typegen
 pnpm exec tsc --noEmit
 pnpm build
+pnpm start
 ```
 
-Run `pnpm start` after a successful production build.
+For watch mode, use `pnpm test:watch`. For an optional live check, supply `GROQ_TEST_KEY` through a temporary test process environment. These commands consume Groq quota. Run them separately.
 
-## Deploy on Vercel
+```sh
+RUN_GROQ_SMOKE=1 pnpm exec vitest run src/features/ai/server/groq-client.test.ts
+RUN_GROQ_PROMPT=1 pnpm exec vitest run src/features/ai/prompts/system-prompt.test.ts --reporter=verbose
+RUN_GROQ_SERVICE=1 pnpm exec vitest run src/features/ai/server/generate-programme-insights.test.ts -t 'checks live structured analysis'
+```
 
-Import the GitHub repository as a Next.js project from the repository root.
-Use the pnpm version pinned in `package.json` and the `pnpm build` command.
-The dashboard and API routes run in the same deployment.
+</details>
 
-No server API key is required. To override the model, set `GROQ_MODEL`
-in the intended [Vercel environment](https://vercel.com/docs/deployments/environments) and
-redeploy after changing its variables. Check `/api/health`, sample analysis
-and CSV uploads on the deployed URL.
+<details>
+<summary>Deploy on Vercel</summary>
 
-## Known limitations
+Import the repository as a Next.js project from the repository root. Use the pnpm version pinned in `package.json` and `pnpm build`. After deployment, check `/api/health` and run the sample workflow.
 
-- Use fictional data only. The app has no sign-in. The local request counter
-  does not enforce a shared token or daily budget across server instances.
-  Configure deployment-level request limits before enabling public AI access.
-- File and field limits apply after request parsing. Verify overall request
-  size limits on the hosting platform.
-- AI validation can reject a correctly formatted spending range or miss
-  unsupported interpretations, including cost inferences. Review findings
-  against the original records before making programme decisions.
+The default model is `openai/gpt-oss-120b`. To change it, set `GROQ_MODEL` in the target environment and redeploy. Do not configure a shared Groq key. Use HTTPS and keep authorization headers out of logs.
+
+The app limits each key and model to 30 attempts per minute per server process, including retries. This does not enforce a shared daily or token budget. Configure request limits on the hosting platform, including body size limits before parsing.
+
+</details>
