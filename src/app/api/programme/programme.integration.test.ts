@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { sampleProgramme } from "@/data/sample-programme";
+import { sampleProgramme, sampleRecords } from "@/data/sample-programme";
 import { buildEvidenceLookup } from "@/features/analytics/evidence";
 import type { AnalysisResponse } from "@/features/analytics/schemas/analysis.schema";
 import type { ValidationResult } from "@/features/data-processing/types/validation.types";
@@ -9,21 +9,37 @@ import { POST as validate } from "./validate/route";
 
 const base = "http://localhost/api/programme";
 const template = readFileSync("public/templates/programme-template.csv", "utf8");
-const [header, sep, , nov] = template.trimEnd().split(/\r?\n/);
+const [header, sep, oct, nov] = template.trimEnd().split(/\r?\n/);
 
-async function analyzeCsv(csv: string) {
+function withValue(row: string, field: string, value: number | null) {
+  const cells = row.split(",");
+  const index = header.split(",").indexOf(field);
+  if (index < 0) throw new Error("Unknown template column: " + field);
+  cells[index] = value === null ? "" : String(value);
+  return cells.join(",");
+}
+
+function uploadCsv(csv: string) {
   const form = new FormData();
   form.append("file", new File([csv], "programme.csv", { type: "text/csv" }));
-  const upload = await validate(new Request(base + "/validate", { method: "POST", body: form }));
+  return validate(new Request(base + "/validate", { method: "POST", body: form }));
+}
+
+function analyzeRecords(records: ValidationResult["records"]) {
+  return analyze(new Request(base + "/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ programme: sampleProgramme, records }),
+  }));
+}
+
+async function analyzeCsv(csv: string) {
+  const upload = await uploadCsv(csv);
   expect(upload.status).toBe(200);
   const validation: ValidationResult = await upload.json();
   expect(validation.success).toBe(true);
 
-  const response = await analyze(new Request(base + "/analyze", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ programme: sampleProgramme, records: validation.records }),
-  }));
+  const response = await analyzeRecords(validation.records);
   expect(response.status).toBe(200);
   const result: AnalysisResponse = await response.json();
   if (!result.success) throw new Error(JSON.stringify(result.errors));
@@ -32,6 +48,55 @@ async function analyzeCsv(csv: string) {
 }
 
 describe("CSV upload through programme analysis", () => {
+  it.each([
+    ["enrolled", -1, "INVALID_ENROLLED"],
+    ["attendance", 100.1, "INVALID_ATTENDANCE"],
+    ["attendance", -0.1, "INVALID_ATTENDANCE"],
+    ["reading_score", 101, "INVALID_READING_SCORE"],
+    ["reading_score", -1, "INVALID_READING_SCORE"],
+    ["expenditure", -0.01, "INVALID_EXPENDITURE"],
+    ["teachers", 2.5, "INVALID_TEACHERS"],
+    ["assessed", 261, "ASSESSED_EXCEEDS_ENROLMENT"],
+  ] as const)("blocks %s = %s at both API boundaries", async (field, value, code) => {
+    const upload = await uploadCsv([header, sep, oct, withValue(nov, field, value)].join("\n"));
+    expect(upload.status).toBe(422);
+    expect(await upload.json()).toMatchObject({
+      success: false, records: [],
+      errors: [{ severity: "error", code, field, row: 4, month: "2026-11" }],
+    });
+
+    const records = sampleRecords.map(row => row.month === "2026-11" ? { ...row, [field]: value } : row);
+    const response = await analyzeRecords(records);
+    expect(response.status).toBe(422);
+    const result = await response.json();
+    expect(result.success).toBe(false);
+    // A negative enrolment can also trigger the assessed-versus-enrolled rule.
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      severity: "error", code: "INVALID_INPUT", field: "records.2." + field,
+    }));
+    expect(result).not.toHaveProperty("summary");
+  });
+
+  it.each([
+    ["reading_score", null, "MISSING_READING_SCORE", "metric_reading_score", null],
+    ["sessions_conducted", 99, "EXTRA_SESSIONS", "metric_session_completion", 110],
+  ] as const)("keeps %s = %s with a warning through analysis", async (field, value, code, id, expected) => {
+    const upload = await uploadCsv([header, sep, oct, withValue(nov, field, value)].join("\n"));
+    expect(upload.status).toBe(200);
+    const validation: ValidationResult = await upload.json();
+    const warning = { severity: "warning", code, field, month: "2026-11" };
+    expect(validation).toMatchObject({ success: true, errors: [], warnings: [{ ...warning, row: 4 }] });
+    expect(validation.records[2][field]).toBe(value);
+    const response = await analyzeRecords(validation.records);
+    expect(response.status).toBe(200);
+    const result: AnalysisResponse = await response.json();
+    if (!result.success) throw new Error(JSON.stringify(result.errors));
+    expect(result.summary.warnings).toMatchObject([{ ...warning, row: 3 }]);
+    const metric = result.summary.metrics.find(item => item.id === id);
+    if (expected === null) expect(metric?.current).toBeNull();
+    else expect(metric?.current).toBeCloseTo(expected);
+  });
+
   it("delivers Project Udaan results and resolvable evidence over both JSON responses", async () => {
     const summary = await analyzeCsv(template);
     expect(summary).toMatchObject({
