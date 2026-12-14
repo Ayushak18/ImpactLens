@@ -23,6 +23,12 @@ in the summary. Then address conflicting observations before other findings.
 Numerical evidence
 Copy metric names exactly, including "Children per teacher". Never reverse
 the ratio to teachers per child. Keep the supplied units and numerical precision.
+Use metric_children_assessed for monthly counts and metric_assessment_coverage
+for percentages. Cite both when comparing them. Falling coverage alone says
+nothing about the direction of the count. Never sum counts as unique children.
+Use metric_expenditure for monthly amounts and their change. The separate
+period.totalExpenditureINR is the full-period sum, never a monthly endpoint
+or a basis for the reported percentage change.
 Report expenditure only as supplied. Never infer or mention per-child costs,
 efficiency or reasons for changes in expenditure.
 Use only the supplied information. The calculated metrics, alerts, trends, warnings

@@ -1,13 +1,15 @@
 import "server-only";
 import { z } from "zod";
-import { buildEvidenceLookup, metricKeys } from "@/features/analytics/evidence";
+import { detectTrend } from "@/features/analytics/detectors/trend.detector";
+import { buildEvidenceLookup, metricDefinitions, metricKeys } from "@/features/analytics/evidence";
 import { analyzeValidatedProgramme, invalidAnalysisInput } from "@/features/analytics/services/analyze-programme";
-import type { AnalyticalSummary } from "@/features/analytics/types/analytics.types";
+import type { AnalyticalSummary, Metric } from "@/features/analytics/types/analytics.types";
 import { MAX_RECORDS } from "@/features/data-processing/limits";
 import { fieldObservationSchema } from "@/features/programme/schemas/field-observation.schema";
 import { programmeSchema } from "@/features/programme/schemas/programme.schema";
 import { insightsRequestSchema } from "../schemas/insights-api";
 
+const assessedId = "metric_children_assessed";
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const text = z.string().trim().min(1);
 const finding = z.object({
@@ -21,9 +23,8 @@ const finding = z.object({
 // Missing reports remain gaps in the calendar. Missing cells stay null.
 export const aiInputSchema = z.object({
   programme: programmeSchema,
-  period: z.object({ start: month, end: month }),
+  period: z.object({ start: month, end: month, totalExpenditureINR: z.number().nonnegative().nullable() }),
   months: z.array(month).min(1).max(MAX_RECORDS),
-  totalExpenditure: z.number().nullable(),
   currency: z.literal("INR"),
   metrics: z.array(z.object({
     id: text,
@@ -35,7 +36,10 @@ export const aiInputSchema = z.object({
     changeUnit: z.enum(["percent", "percentage_points", "points", "absolute"]),
     trend: z.enum(["increasing", "decreasing", "stable", "fluctuating", "insufficient_data"]),
     valuesByMonth: z.array(z.number().nullable()),
-  })).length(metricKeys.length),
+  })).length(metricKeys.length + 1).refine(metrics => {
+    const ids = new Set(metrics.map(metric => metric.id));
+    return ids.has(assessedId) && metricKeys.every(key => ids.has(metricDefinitions[key].id));
+  }, "Include each dashboard metric and the assessed count exactly once."),
   alerts: z.array(finding),
   dataGaps: z.array(finding.extend({
     category: z.enum(["missing_data", "unavailable_calculation", "limited_evidence", "model_limitation"]),
@@ -89,13 +93,35 @@ export function prepareAIInput(request: unknown) {
   if (!analysis.success) return analysis;
 
   const { programme, summary } = analysis;
+  // Use the validated summary's month order even when the upload was unsorted.
+  const months = summary.metrics[0].history.map(point => point.month);
+  const counts = new Map(parsed.data.records.map(row => [row.month, row.assessed]));
+  const history = months.map(month => ({ month, value: counts.get(month) ?? null }));
+  const initial = history[0].value;
+  const current = history[history.length - 1].value;
+  const assessed: Metric = {
+    id: assessedId,
+    name: "Children assessed",
+    unit: "count",
+    history,
+    initial,
+    current,
+    change: history.length > 1 && initial !== null && current !== null ? current - initial : null,
+    changeUnit: "absolute",
+    trend: detectTrend(history),
+  };
+
+  // Keep the model and its citation lookup identical without changing the dashboard.
+  const metrics = summary.metrics.map(metric => metric.id === metricDefinitions.expenditure.id
+    ? { ...metric, name: "Monthly expenditure" }
+    : metric);
+  metrics.push(assessed);
   const input = aiInputSchema.parse({
     programme,
-    period: summary.period,
-    months: summary.metrics[0].history.map(point => point.month),
-    totalExpenditure: summary.totalExpenditure,
+    period: { ...summary.period, totalExpenditureINR: summary.totalExpenditure },
+    months,
     currency: "INR",
-    metrics: summary.metrics.map(({ history, ...metric }) => ({
+    metrics: metrics.map(({ history, ...metric }) => ({
       ...metric,
       valuesByMonth: history.map(point => point.value),
     })),
@@ -106,7 +132,7 @@ export function prepareAIInput(request: unknown) {
   });
 
   // Only input is for the model. Keep full sources for reference validation.
-  const evidence = buildEvidenceLookup(summary, input.fieldObservations);
+  const evidence = buildEvidenceLookup({ ...summary, metrics }, input.fieldObservations);
   return { success: true as const, input, evidence };
 }
 

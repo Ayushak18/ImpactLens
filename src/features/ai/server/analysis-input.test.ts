@@ -22,7 +22,7 @@ it("recomputes facts from records and excludes extra fields and client findings"
     rawCsv: "untrusted",
   });
   expect(input.months).toEqual(["2026-09", "2026-10", "2026-11"]);
-  expect(input.totalExpenditure).toBe(260000);
+  expect(input.period.totalExpenditureINR).toBe(260000);
   expect(input.metrics.find(item => item.id === "metric_enrolment")).toMatchObject({
     valuesByMonth: [200, 230, 260], change: 30, changeUnit: "percent", trend: "increasing",
   });
@@ -38,7 +38,7 @@ it("keeps missing months absent, preserves zero and groups repeated warnings", (
   expect(input.months).toEqual(["2026-09", "2026-11"]);
   expect(input.metrics.find(metric => metric.id === "metric_attendance")?.valuesByMonth).toEqual([null, null]);
   expect(input.metrics.find(metric => metric.id === "metric_expenditure")?.current).toBe(0);
-  expect(input.totalExpenditure).toBeNull();
+  expect(input.period.totalExpenditureINR).toBeNull();
   expect(input.warnings.find(item => item.code === "MISSING_ATTENDANCE")?.months).toEqual(input.months);
   expect(input.warnings.some(item => item.code === "MISSING_REPORTING_PERIOD")).toBe(true);
 });
@@ -81,5 +81,48 @@ it("rejects duplicate or invalid records before preparing a payload", () => {
 it("rejects misaligned metric histories", () => {
   const { input } = prepare();
   input.metrics[0].valuesByMonth.pop();
+  expect(aiInputSchema.safeParse(input).success).toBe(false);
+});
+
+it("keeps assessed counts distinct from coverage and monthly spending distinct from the sum", () => {
+  const { input, evidence } = prepare({ records: [nov, sep, oct] });
+  const counts = input.metrics.find(metric => metric.id === "metric_children_assessed");
+  expect(counts).toMatchObject({
+    name: "Children assessed", unit: "count", valuesByMonth: [180, 190, 195],
+    initial: 180, current: 195, change: 15, changeUnit: "absolute", trend: "increasing",
+  });
+  expect(input.metrics.find(metric => metric.id === "metric_assessment_coverage")).toMatchObject({
+    initial: 90, current: 75, change: -15, changeUnit: "percentage_points", trend: "decreasing",
+  });
+  expect(evidence.get("metric_children_assessed")?.data).toMatchObject({
+    history: input.months.map((month, index) => ({ month, value: [180, 190, 195][index] })),
+  });
+  expect(input.period).toEqual({ start: sep.month, end: nov.month, totalExpenditureINR: 260000 });
+  expect(input).not.toHaveProperty("totalExpenditure");
+  expect(input.metrics.find(metric => metric.id === "metric_expenditure")).toMatchObject({
+    name: "Monthly expenditure", valuesByMonth: [80000, 85000, 95000], change: 18.75,
+  });
+});
+
+it("preserves zero and missing counts without manufacturing a change or a total", () => {
+  const { input } = prepare({ records: [
+    { ...sep, assessed: 0 }, oct, { ...nov, assessed: null, expenditure: null },
+  ] });
+  expect(input.metrics.find(metric => metric.id === "metric_children_assessed")).toMatchObject({
+    valuesByMonth: [0, 190, null], initial: 0, current: null, change: null, trend: "insufficient_data",
+  });
+  expect(input.period.totalExpenditureINR).toBeNull();
+});
+
+it("does not compare one month's assessed count to itself", () => {
+  const { input } = prepare({ records: [sep] });
+  expect(input.metrics.find(metric => metric.id === "metric_children_assessed")).toMatchObject({
+    initial: 180, current: 180, change: null, trend: "insufficient_data",
+  });
+});
+
+it("rejects a duplicated metric substituted for assessed counts", () => {
+  const { input } = prepare();
+  input.metrics = input.metrics.map(metric => metric.id === "metric_children_assessed" ? input.metrics[0] : metric);
   expect(aiInputSchema.safeParse(input).success).toBe(false);
 });
